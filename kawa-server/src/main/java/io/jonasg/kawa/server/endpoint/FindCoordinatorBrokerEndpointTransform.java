@@ -1,6 +1,5 @@
 package io.jonasg.kawa.server.endpoint;
 
-import io.jonasg.kawa.config.AdvertisedListener;
 import io.jonasg.kawa.core.GatewayContext;
 import io.jonasg.kawa.protocol.kafka.KafkaApiRegistry;
 import org.apache.kafka.common.message.FindCoordinatorResponseData;
@@ -10,10 +9,10 @@ import org.apache.kafka.common.message.FindCoordinatorResponseData;
 public final class FindCoordinatorBrokerEndpointTransform
         implements BrokerEndpointTransform<Object, FindCoordinatorResponseData> {
 
-    private final AdvertisedListener advertised;
+    private final AdvertisedEndpoints endpoints;
 
-    public FindCoordinatorBrokerEndpointTransform(AdvertisedListener advertised) {
-        this.advertised = advertised;
+    public FindCoordinatorBrokerEndpointTransform(AdvertisedEndpoints endpoints) {
+        this.endpoints = endpoints;
     }
 
     @Override
@@ -34,6 +33,7 @@ public final class FindCoordinatorBrokerEndpointTransform
             GatewayContext context,
             FindCoordinatorResponseData data
     ) {
+        var advertised = endpoints.forListener(context.listener());
         data.setHost(advertised.host());
         data.setPort(advertised.port());
         for (FindCoordinatorResponseData.Coordinator coordinator : data.coordinators()) {

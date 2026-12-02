@@ -115,6 +115,7 @@ public final class KafkaClientRequestHandler {
             KafkaClientRequest request
     ) {
         var context = new GatewayContext(session, System.nanoTime(), session.principal());
+        context.listener(session.listenerName());
         CompletionStage<Void> prepared = pipeline.prepare(context, request);
         if (prepared == null) {
             intercept(session, request, context);

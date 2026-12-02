@@ -34,7 +34,11 @@ class ConfigLoaderTest {
                 """);
 
         // then
-        assertThat(config.listeners()).containsExactly(new ListenerConfig("0.0.0.0", 9092));
+        assertThat(config.listeners()).hasSize(1);
+        assertThat(config.listeners().getFirst().host()).isEqualTo("0.0.0.0");
+        assertThat(config.listeners().getFirst().port()).isEqualTo(9092);
+        assertThat(config.listeners().getFirst().advertised())
+                .isEqualTo(new AdvertisedListener(7, "gw.example.com", 9092));
         assertThat(config.defaultCluster().bootstrapServers()).containsExactly("localhost:9093", "localhost:9094");
         assertThat(config.advertised()).isEqualTo(new AdvertisedListener(7, "gw.example.com", 9092));
     }
@@ -289,5 +293,68 @@ class ConfigLoaderTest {
         assertThat(config.admin().publicUrl())
                 .withFailMessage(() -> "an origin with a port was not accepted as admin.publicUrl: " + config.admin().publicUrl())
                 .isEqualTo("http://localhost:8080");
+    }
+
+    @Test
+    void loadsNamedListenersEachWithItsOwnAdvertisedEndpoint() {
+        // when
+        BootstrapConfig config = loader.loadFromYaml("""
+                listeners:
+                  - name: internal
+                    port: 9092
+                    advertised:
+                      host: kawa.kafka.svc
+                      port: 9092
+                  - name: external
+                    port: 9094
+                    advertised:
+                      host: kafka.example.com
+                      port: 443
+                """);
+
+        // then
+        assertThat(config.listeners()).extracting(ListenerConfig::name)
+                .withFailMessage(() -> "Listener names were not kept: " + config.listeners())
+                .containsExactly("internal", "external");
+        assertThat(config.listeners().get(0).advertised())
+                .isEqualTo(new AdvertisedListener(null, "kawa.kafka.svc", 9092));
+        assertThat(config.listeners().get(1).advertised())
+                .isEqualTo(new AdvertisedListener(null, "kafka.example.com", 443));
+    }
+
+    @Test
+    void rejectsTwoListenersWithTheSameNameAndNamesIt() {
+        // when / then
+        assertThatThrownBy(() -> loader.loadFromYaml("""
+                listeners:
+                  - name: external
+                    port: 9092
+                  - name: external
+                    port: 9094
+                """))
+                .withFailMessage(() -> "Two listeners named 'external' were accepted")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("external")
+                .hasMessageContaining("duplicate");
+    }
+
+    @Test
+    void mapsTheTopLevelAdvertisedEntryOntoTheSingleListener() {
+        // when
+        BootstrapConfig config = loader.loadFromYaml("""
+                listeners:
+                  - port: 9092
+                advertised:
+                  nodeId: 7
+                  host: gw.example.com
+                  port: 9092
+                """);
+
+        // then
+        assertThat(config.listeners()).hasSize(1);
+        assertThat(config.listeners().getFirst().advertised())
+                .withFailMessage(() -> "The legacy advertised entry did not become the listener's advertised endpoint")
+                .isEqualTo(new AdvertisedListener(7, "gw.example.com", 9092));
+        assertThat(config.advertised()).isEqualTo(new AdvertisedListener(7, "gw.example.com", 9092));
     }
 }
