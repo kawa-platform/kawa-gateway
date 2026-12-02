@@ -4,6 +4,7 @@ import io.jonasg.kawa.config.AdvertisedListener;
 import io.jonasg.kawa.config.BootstrapConfig;
 import io.jonasg.kawa.config.BrokerSecurity;
 import io.jonasg.kawa.config.ClusterConfig;
+import io.jonasg.kawa.config.ListenerConfig;
 import io.jonasg.kawa.config.ModuleConfig;
 import io.jonasg.kawa.config.ModuleId;
 import io.jonasg.kawa.core.Gateway;
@@ -40,7 +41,10 @@ import org.slf4j.LoggerFactory;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /// Netty-based Kafka gateway: accepts client connections, rewrites virtual topics and
 /// forwards traffic to the physical cluster.
@@ -65,7 +69,7 @@ public final class KafkaGateway implements Gateway {
     private KafkaBodyCodec codec;
     private ApiVersionsResponseBuilder apiVersionsBuilder;
     private DynamicGatewayState dynamicState;
-    private KafkaListener listener;
+    private final List<KafkaListener> listeners = new ArrayList<>();
     private ClusterConnections connections;
     private @Nullable HealthServer health;
     private @Nullable AdminSurface admin;
@@ -124,8 +128,10 @@ public final class KafkaGateway implements Gateway {
         log.info("connecting to the cluster over {}", BrokerSecurity.protocol(clusterCfg.tls(), brokerAuth));
 
         // How clients reach the gateway. Loads the listener's TLS stores now, for the same reason.
-        var listenerConfig = config.listeners().getFirst();
-        var listenerTls = listenerConfig.tls() == null ? null : ListenerTls.from(listenerConfig.tls());
+        var listenerTlsByConfig = new ArrayList<@Nullable ListenerTls>();
+        for (var listenerConfig : config.listeners()) {
+            listenerTlsByConfig.add(listenerConfig.tls() == null ? null : ListenerTls.from(listenerConfig.tls()));
+        }
 
         // Schema registries for Avro record values in consume filters and transformations. Set up now, so an
         // unsupported registry config fails before anything connects.
@@ -142,9 +148,19 @@ public final class KafkaGateway implements Gateway {
 
         // Bind the client listener; resolve the advertised endpoint. The listener closes every
         // connection until the dispatcher is installed below.
-        listener = new KafkaListener(metrics, codec, listenerConfig.securityProtocol(), listenerTls);
-        int boundPort = listener.bind(listenerConfig.host(), listenerConfig.port());
-        AdvertisedListener advertised = resolveAdvertised(config.advertised(), boundPort);
+        var advertisedByListener = new LinkedHashMap<String, AdvertisedListener>();
+        AdvertisedListener defaultAdvertised = null;
+        for (int i = 0; i < config.listeners().size(); i++) {
+            var listenerConfig = config.listeners().get(i);
+            var advertised = bindListener(listenerConfig, listenerTlsByConfig.get(i));
+            if (listenerConfig.name() != null) {
+                advertisedByListener.put(listenerConfig.name(), advertised);
+            }
+            if (defaultAdvertised == null) {
+                defaultAdvertised = advertised;
+            }
+        }
+        var listener = listeners.getFirst();
 
         // Health probes on the admin address, bound before the blocking config load below so that
         // /health/ready answers 503 while the gateway starts. The admin server takes this port over when enabled.
@@ -155,7 +171,7 @@ public final class KafkaGateway implements Gateway {
 
         // Interceptor pipeline, built before the config load so every applied snapshot switches its modules
         topicDescriber = new KafkaBrokerAdmin(bootstrapServers, brokerSecurity);
-        RequestPipeline requestPipeline = buildPipeline(dynamicState, advertised, topicDescriber);
+        RequestPipeline requestPipeline = buildPipeline(dynamicState, advertisedByListener, defaultAdvertised, topicDescriber);
 
         // Dynamic config from the config topic (blocks until caught up)
         dynamicState.start(requestPipeline.pipeline());
@@ -175,7 +191,7 @@ public final class KafkaGateway implements Gateway {
                 codec, apiVersionsBuilder, requestPipeline.pipeline(),
                 connections.router(), connections.pool(), connections.metadataClient(),
                 metrics, requestPipeline.fetchSessions(), dynamicState.saslAuthenticator());
-        listener.installDispatcher(dispatcher);
+        listeners.forEach(bound -> bound.installDispatcher(dispatcher));
 
         //  Admin surface, which serves the same health routes on the port the health server holds
         if (config.admin().enabled()) {
@@ -185,8 +201,6 @@ public final class KafkaGateway implements Gateway {
             admin.start();
         }
         running = true;
-        log.info("kawa gateway listening on {}:{} over {} (advertised as {}:{})",
-                listenerConfig.host(), boundPort, listenerConfig.securityProtocol(), advertised.host(), advertised.port());
     }
 
     @Override
@@ -211,9 +225,8 @@ public final class KafkaGateway implements Gateway {
         if (connections != null) {
             connections.close();
         }
-        if (listener != null) {
-            listener.close();
-        }
+        listeners.forEach(KafkaListener::close);
+        listeners.clear();
         if (topicDescriber != null) {
             topicDescriber.close();
         }
@@ -223,7 +236,7 @@ public final class KafkaGateway implements Gateway {
     }
 
     public int boundPort() {
-        return listener.boundPort();
+        return listeners.getFirst().boundPort();
     }
 
     /// The bound port of the admin HTTP server, or `-1` when the admin surface is disabled.
@@ -252,7 +265,8 @@ public final class KafkaGateway implements Gateway {
 
     private RequestPipeline buildPipeline(
             DynamicGatewayState state,
-            AdvertisedListener advertised,
+            Map<String, AdvertisedListener> advertisedByListener,
+            AdvertisedListener defaultAdvertised,
             TopicDescriber topics
     ) {
         var fetchSessions = new FetchSessionRegistry();
@@ -261,7 +275,7 @@ public final class KafkaGateway implements Gateway {
                 .module(ModuleId.RBAC, new AuthorizationInterceptor(state.authorizer(), state.virtualTopics()))
                 .module(ModuleId.GOVERNANCE, new GovernanceInterceptor(() -> governance, topics, state.virtualTopics()::toPhysical))
                 .module(ModuleId.VIRTUAL_TOPICS, new VirtualTopicInterceptor(state.virtualTopics(), fetchSessions))
-                .always(new BrokerEndpointInterceptor(advertised))
+                .always(new BrokerEndpointInterceptor(advertisedByListener, defaultAdvertised))
                 .build();
         return new RequestPipeline(pipeline, fetchSessions);
     }
@@ -277,10 +291,21 @@ public final class KafkaGateway implements Gateway {
     private record RequestPipeline(InterceptorPipeline pipeline, FetchSessionRegistry fetchSessions) {
     }
 
-    private static AdvertisedListener resolveAdvertised(
-            AdvertisedListener advertised,
-            int boundPort
-    ) {
+    /// Binds one client listener, registers it in `listeners` and returns the endpoint it advertises to clients.
+    private AdvertisedListener bindListener(ListenerConfig listenerConfig, @Nullable ListenerTls tls) throws InterruptedException {
+        var listener = new KafkaListener(metrics, codec, listenerConfig.securityProtocol(), tls, listenerConfig.name());
+        listeners.add(listener);
+        int boundPort = listener.bind(listenerConfig.host(), listenerConfig.port());
+        var advertised = resolveAdvertised(listenerConfig.advertised(), boundPort);
+        log.info("kawa gateway listening on {}:{} over {} (advertised as {}:{}){}",
+                listenerConfig.host(), boundPort, listenerConfig.securityProtocol(), advertised.host(), advertised.port(),
+                listenerConfig.name() == null ? "" : " as listener " + listenerConfig.name());
+        return advertised;
+    }
+
+    /// The advertised endpoint of a listener: unset parts stay unset, and port 0 or none is the bound port.
+    private static AdvertisedListener resolveAdvertised(@Nullable AdvertisedListener configured, int boundPort) {
+        var advertised = configured == null ? new AdvertisedListener(null, null, null) : configured;
         Integer port = advertised.port() == null || advertised.port() == 0 ? boundPort : advertised.port();
         return AdvertisedListener.of(advertised.nodeId(), advertised.host(), port);
     }

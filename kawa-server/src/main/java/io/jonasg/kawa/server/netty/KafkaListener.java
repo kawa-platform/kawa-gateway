@@ -31,6 +31,7 @@ public final class KafkaListener implements AutoCloseable {
     private final KafkaBodyCodec codec;
     private final SecurityProtocol securityProtocol;
     private final @Nullable ListenerTls tls;
+    private final @Nullable String name;
 
     private Channel serverChannel;
 
@@ -46,6 +47,17 @@ public final class KafkaListener implements AutoCloseable {
             SecurityProtocol securityProtocol,
             @Nullable ListenerTls tls
     ) {
+        this(metrics, codec, securityProtocol, tls, null);
+    }
+
+    /// @param name the listener's name, recorded on every connection it accepts; `null` for an unnamed listener
+    public KafkaListener(
+            GatewayMetrics metrics,
+            KafkaBodyCodec codec,
+            SecurityProtocol securityProtocol,
+            @Nullable ListenerTls tls,
+            @Nullable String name
+    ) {
         boolean usesTls = securityProtocol == SecurityProtocol.SSL || securityProtocol == SecurityProtocol.SASL_SSL;
         if (usesTls == (tls == null)) {
             throw new IllegalArgumentException(securityProtocol + " listener " + (usesTls ? "needs" : "takes no") + " TLS");
@@ -54,6 +66,7 @@ public final class KafkaListener implements AutoCloseable {
         this.codec = codec;
         this.securityProtocol = securityProtocol;
         this.tls = tls;
+        this.name = name;
     }
 
     /// Binds the server socket and returns the bound port (useful when `port` is 0).
@@ -63,7 +76,7 @@ public final class KafkaListener implements AutoCloseable {
                 .channel(NioServerSocketChannel.class)
                 .option(ChannelOption.SO_BACKLOG, 128)
                 .childOption(ChannelOption.TCP_NODELAY, true)
-                .childHandler(new KafkaServerInitializer(dispatcherHolder, metrics, codec, securityProtocol, tls));
+                .childHandler(new KafkaServerInitializer(dispatcherHolder, metrics, codec, securityProtocol, tls, name));
         serverChannel = server.bind(host, port).sync().channel();
         return ((InetSocketAddress) serverChannel.localAddress()).getPort();
     }

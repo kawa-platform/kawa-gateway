@@ -9,12 +9,14 @@ import org.apache.kafka.common.message.FindCoordinatorResponseData;
 import org.apache.kafka.common.message.MetadataResponseData;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class BrokerEndpointInterceptorTest {
 
     private final BrokerEndpointInterceptor interceptor =
-            new BrokerEndpointInterceptor(AdvertisedListener.of(1, "gateway.example.com", 9092));
+            new BrokerEndpointInterceptor(Map.of(), AdvertisedListener.of(1, "gateway.example.com", 9092));
 
     private final GatewayContext context = new GatewayContext("test", 0L);
 

@@ -7,6 +7,7 @@ import io.jonasg.kawa.core.Request;
 import io.jonasg.kawa.core.Response;
 
 import java.util.List;
+import java.util.Map;
 
 /// Points every broker and coordinator endpoint in a response at the gateway's advertised
 /// listener, so clients keep talking to the gateway instead of connecting to the brokers directly.
@@ -17,11 +18,16 @@ public final class BrokerEndpointInterceptor implements Interceptor {
 
     private final BrokerEndpointTransformRegistry registry;
 
-    public BrokerEndpointInterceptor(AdvertisedListener advertised) {
+    /// An endpoint per listener name; a connection without a listener name gets `fallback`.
+    public BrokerEndpointInterceptor(Map<String, AdvertisedListener> advertisedByListener, AdvertisedListener fallback) {
+        this(AdvertisedEndpoints.byListener(advertisedByListener, fallback));
+    }
+
+    private BrokerEndpointInterceptor(AdvertisedEndpoints endpoints) {
         this.registry = new BrokerEndpointTransformRegistry(List.of(
-                new MetadataBrokerEndpointTransform(advertised),
-                new FindCoordinatorBrokerEndpointTransform(advertised),
-                new DescribeClusterBrokerEndpointTransform(advertised)));
+                new MetadataBrokerEndpointTransform(endpoints),
+                new FindCoordinatorBrokerEndpointTransform(endpoints),
+                new DescribeClusterBrokerEndpointTransform(endpoints)));
     }
 
     @Override

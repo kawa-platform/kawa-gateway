@@ -1,6 +1,5 @@
 package io.jonasg.kawa.server.endpoint;
 
-import io.jonasg.kawa.config.AdvertisedListener;
 import io.jonasg.kawa.core.GatewayContext;
 import io.jonasg.kawa.protocol.kafka.KafkaApiRegistry;
 import org.apache.kafka.common.message.MetadataResponseData;
@@ -10,10 +9,10 @@ import org.apache.kafka.common.message.MetadataResponseData;
 public final class MetadataBrokerEndpointTransform
         implements BrokerEndpointTransform<Object, MetadataResponseData> {
 
-    private final AdvertisedListener advertised;
+    private final AdvertisedEndpoints endpoints;
 
-    public MetadataBrokerEndpointTransform(AdvertisedListener advertised) {
-        this.advertised = advertised;
+    public MetadataBrokerEndpointTransform(AdvertisedEndpoints endpoints) {
+        this.endpoints = endpoints;
     }
 
     @Override
@@ -34,6 +33,7 @@ public final class MetadataBrokerEndpointTransform
             GatewayContext context,
             MetadataResponseData data
     ) {
+        var advertised = endpoints.forListener(context.listener());
         for (MetadataResponseData.MetadataResponseBroker broker : data.brokers()) {
             broker.setHost(advertised.host());
             broker.setPort(advertised.port());

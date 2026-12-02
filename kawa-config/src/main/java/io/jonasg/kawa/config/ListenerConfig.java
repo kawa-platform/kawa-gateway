@@ -11,11 +11,17 @@ import org.jspecify.annotations.Nullable;
 ///                         `SASL_PLAINTEXT` or `SASL_SSL` (defaults to `SASL_PLAINTEXT`). On a `SASL_*`
 ///                         listener a client must authenticate before anything but `ApiVersions`
 /// @param tls              TLS for the `SSL` and `SASL_SSL` protocols, and only for those
+/// @param name             identifies the listener; required once more than one listener is configured, and unique
+/// @param advertised       the endpoint advertised to clients that connected on this listener, or `null` to use
+///                         the top-level `advertised` (single listener) or the defaults of [AdvertisedListener]
+///                         (host `localhost`, port `0` meaning this listener's bound port)
 public record ListenerConfig(
         String host,
         Integer port,
         SecurityProtocol securityProtocol,
-        @Nullable ListenerTlsConfig tls
+        @Nullable ListenerTlsConfig tls,
+        @Nullable String name,
+        @Nullable AdvertisedListener advertised
 ) {
 
     public ListenerConfig {
@@ -39,15 +45,21 @@ public record ListenerConfig(
         }
     }
 
+    public ListenerConfig(
+            String host,
+            Integer port,
+            SecurityProtocol securityProtocol,
+            @Nullable ListenerTlsConfig tls
+    ) {
+        this(host, port, securityProtocol, tls, null, null);
+    }
+
     public ListenerConfig(String host, Integer port) {
         this(host, port, null, null);
     }
 
-    public static ListenerConfig of(
-            String host,
-            Integer port
-    ) {
-        return new ListenerConfig(host, port);
+    ListenerConfig withAdvertised(AdvertisedListener advertised) {
+        return new ListenerConfig(host, port, securityProtocol, tls, name, advertised);
     }
 
     /// Whether clients must authenticate with SASL on this listener.

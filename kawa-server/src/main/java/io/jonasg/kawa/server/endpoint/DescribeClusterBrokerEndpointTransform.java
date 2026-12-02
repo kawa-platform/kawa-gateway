@@ -1,6 +1,5 @@
 package io.jonasg.kawa.server.endpoint;
 
-import io.jonasg.kawa.config.AdvertisedListener;
 import io.jonasg.kawa.core.GatewayContext;
 import io.jonasg.kawa.protocol.kafka.KafkaApiRegistry;
 import org.apache.kafka.common.message.DescribeClusterResponseData;
@@ -13,10 +12,10 @@ public final class DescribeClusterBrokerEndpointTransform
     /// DescribeCluster's `EndpointType` for broker endpoints; v0 always describes brokers.
     private static final byte BROKER_ENDPOINTS = 1;
 
-    private final AdvertisedListener advertised;
+    private final AdvertisedEndpoints endpoints;
 
-    public DescribeClusterBrokerEndpointTransform(AdvertisedListener advertised) {
-        this.advertised = advertised;
+    public DescribeClusterBrokerEndpointTransform(AdvertisedEndpoints endpoints) {
+        this.endpoints = endpoints;
     }
 
     @Override
@@ -37,6 +36,7 @@ public final class DescribeClusterBrokerEndpointTransform
             GatewayContext context,
             DescribeClusterResponseData data
     ) {
+        var advertised = endpoints.forListener(context.listener());
         if (data.endpointType() != BROKER_ENDPOINTS) {
             return;
         }

@@ -2,6 +2,7 @@ package io.jonasg.kawa.config;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -11,7 +12,8 @@ import java.util.Map;
 ///
 /// @param listeners   client-facing listeners
 /// @param clusters    upstream Kafka clusters
-/// @param advertised  the endpoint advertised to clients in rewritten metadata
+/// @param advertised  the legacy top-level endpoint advertised to clients in rewritten metadata. With a single
+///                    listener that sets no `advertised` of its own, it is that listener's endpoint
 /// @param auth        how the gateway authenticates to the brokers
 /// @param admin       admin HTTP listener configuration
 /// @param configTopic the topic that holds the dynamic gateway config (defaults to `__kawa`)
@@ -39,9 +41,28 @@ public record BootstrapConfig(
         if (configTopic == null) {
             configTopic = "__kawa";
         }
+        validateNames(listeners);
+        if (listeners.size() == 1 && advertised != null && listeners.getFirst().advertised() == null) {
+            listeners = List.of(listeners.getFirst().withAdvertised(advertised));
+        }
         if (advertised == null) {
             ListenerConfig first = listeners.getFirst();
             advertised = new AdvertisedListener(null, null, first.port());
+        }
+    }
+
+    private static void validateNames(List<ListenerConfig> listeners) {
+        var seen = new HashSet<String>();
+        for (ListenerConfig listener : listeners) {
+            if (listener.name() == null) {
+                if (listeners.size() > 1) {
+                    throw new IllegalArgumentException(
+                            "listener " + listener.host() + ":" + listener.port() + " needs a name: names are required "
+                                    + "when more than one listener is configured");
+                }
+            } else if (!seen.add(listener.name())) {
+                throw new IllegalArgumentException("duplicate listener name '" + listener.name() + "'");
+            }
         }
     }
 

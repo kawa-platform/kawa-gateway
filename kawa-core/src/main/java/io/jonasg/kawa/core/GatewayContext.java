@@ -13,6 +13,7 @@ public final class GatewayContext {
     private final Map<Class<?>, Object> states = new HashMap<>();
     private ShortCircuitResult shortCircuitResult;
     private String principal;
+    private String listener;
 
     public GatewayContext(
             Object source,
@@ -79,5 +80,14 @@ public final class GatewayContext {
     /// the connection has not authenticated yet.
     public String principal() {
         return principal;
+    }
+
+    /// The name of the listener the connection was accepted on, or `null` when it is unnamed.
+    public String listener() {
+        return listener;
+    }
+
+    public void listener(String name) {
+        this.listener = name;
     }
 }

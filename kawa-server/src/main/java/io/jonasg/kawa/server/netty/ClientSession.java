@@ -3,6 +3,7 @@ package io.jonasg.kawa.server.netty;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import org.apache.kafka.common.security.auth.SecurityProtocol;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
@@ -26,6 +27,7 @@ public final class ClientSession {
     private final Queue<Integer> requestOrder = new ArrayDeque<>();
     private final Set<Integer> openRequests = new HashSet<>();
     private final Map<Integer, ByteBuf> pendingResponses = new HashMap<>();
+    private final @Nullable String listenerName;
     private String principal;
 
     /// A session that is not tied to a listener's security: no SASL is required or accepted.
@@ -34,8 +36,22 @@ public final class ClientSession {
     }
 
     public ClientSession(Channel channel, SecurityProtocol securityProtocol) {
+        this(channel, securityProtocol, null);
+    }
+
+    /// @param listenerName the name of the listener the client connected on, or `null` for an unnamed listener
+    public ClientSession(
+            Channel channel,
+            SecurityProtocol securityProtocol,
+            @Nullable String listenerName
+    ) {
         this.channel = channel;
         this.securityProtocol = securityProtocol;
+        this.listenerName = listenerName;
+    }
+
+    public @Nullable String listenerName() {
+        return listenerName;
     }
 
     public SecurityProtocol securityProtocol() {
