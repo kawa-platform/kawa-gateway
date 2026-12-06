@@ -50,7 +50,7 @@
         <bytebuddy.version>1.18.17</bytebuddy.version>
         <kassert.version>0.1.0</kassert.version>
         <testcontainers.version>1.21.4</testcontainers.version>
-        <awaitility.version>4.3.0</awaitility.version>
+        <awaitility.version>4.4.0</awaitility.version>
         <jsonunit.version>6.2.0</jsonunit.version>
         <cel.version>0.14.0</cel.version>
         <avro.version>1.12.2</avro.version>
