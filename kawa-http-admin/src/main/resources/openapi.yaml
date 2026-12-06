@@ -34,7 +34,7 @@ info:
     `managedBy: {"principal": "kawa-operator"}`. The gateway sets the marker; a request body never
     does, and a write by anyone else leaves an unmanaged entry unmanaged. A write that would change
     a managed entry - directly, or as a side effect such as deleting a role a managed group
-    references or changing a managed group's membership through a client - is refused with `409`
+    references or removing a managed group's client by deleting that client - is refused with `409`
     unless it comes from the owner. `DELETE .../{name}/managed-by` releases an entry. With
     `admin.auth.type: none` nothing is ever marked.
 
@@ -445,7 +445,10 @@ paths:
   /auth/clients/{name}:
     put:
       summary: Upsert an auth client
-      description: Adds or replaces the client `name` and persists the new config snapshot.
+      description: |
+        Adds or replaces the client `name` and persists the new config snapshot. Group membership is
+        managed through `/rbac/groups` (`PUT /rbac/groups/{name}`); a client write never changes it,
+        and a `groups` field in the body is ignored.
       parameters:
         - $ref: '#/components/parameters/ConfigEntryName'
       requestBody:
@@ -473,7 +476,12 @@ paths:
           $ref: '#/components/responses/InternalError'
     patch:
       summary: Update an auth client
-      description: Updates one or both fields of the client `name` and persists the new config snapshot. Fields omitted from the body keep their stored value; the client must already exist. The password is write-only and never returned.
+      description: |
+        Updates one or both fields of the client `name` and persists the new config snapshot. Fields omitted
+        from the body keep their stored value; the client must already exist (`400` when the body sets neither
+        field). The password is write-only and never returned. Group membership is managed through
+        `/rbac/groups` (`PUT /rbac/groups/{name}`); a client write never changes it, and a `groups` field in
+        the body is ignored.
       parameters:
         - $ref: '#/components/parameters/ConfigEntryName'
       requestBody:
@@ -2570,11 +2578,6 @@ components:
         password:
           type: string
           description: Password; may reference environment variables as ${VAR} or ${VAR:-default}.
-        groups:
-          type: array
-          items:
-            type: string
-          description: Existing RBAC groups the client should belong to; omitted means no groups on create.
     ClientConfigPatch:
       type: object
       properties:
@@ -2584,11 +2587,6 @@ components:
         password:
           type: string
           description: New password; may reference environment variables as ${VAR} or ${VAR:-default}. Omitted to keep the current password.
-        groups:
-          type: array
-          items:
-            type: string
-          description: Replaces the client's RBAC group memberships; omitted to keep current memberships.
     ClientConfigView:
       type: object
       required:

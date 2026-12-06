@@ -33,38 +33,6 @@ class AuthClientServiceTest {
     }
 
     @Test
-    void putsClientAndSynchronizesGroups() {
-        // given
-        repository.update(base -> base.updateRbac(
-                base.rbac().upsertGroup("producers", new GroupConfig(List.of(), List.of()))));
-        var request = new ClientConfigRequest("PLAIN", "secret", List.of("producers"));
-
-        // when
-        var result = service.upsertClient(ADMIN, "alice", request, Consistency.PERSISTED);
-
-        // then
-        assertThat(result.mechanism()).isEqualTo("PLAIN");
-        assertThat(repository.getActiveConfig().auth().clients()).containsKey("alice");
-        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients()).containsExactly("alice");
-    }
-
-    @Test
-    void patchesClient() {
-        // given
-        repository.update(base -> base.updateAuth(
-                base.auth().upsertClient("alice", ClientConfig.fromPlaintext("PLAIN", "secret"))));
-        var patch = new ClientConfigPatch(null, "new-secret", null);
-
-        // when
-        var result = service.updateClient(ADMIN, "alice", patch, Consistency.PERSISTED);
-
-        // then
-        assertThat(result.mechanism()).isEqualTo("PLAIN");
-        assertThat(repository.getActiveConfig().auth().clients().get("alice").password().verify("new-secret"))
-                .isTrue();
-    }
-
-    @Test
     void deletesClientAndRemovesFromGroups() {
         // given
         repository.update(base -> base

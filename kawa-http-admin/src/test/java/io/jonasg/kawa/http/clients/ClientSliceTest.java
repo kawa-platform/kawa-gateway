@@ -97,28 +97,6 @@ class ClientSliceTest extends AdminHttpSliceTestBase {
     }
 
     @Test
-    void addsClientToSelectedGroups() throws Exception {
-        // given
-        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
-                .updateRbac(DynamicConfig.empty().rbac()
-                        .upsertGroup("producers", new GroupConfig(List.of(), List.of("writer")))
-                        .upsertGroup("admins", new GroupConfig(List.of("bob"), List.of("admin")))));
-        startServer();
-
-        // when
-        var response = send("PUT", "/auth/clients/alice", """
-                {"mechanism":"PLAIN","password":"secret","groups":["producers","admins"]}
-                """);
-
-        // then
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
-                .containsExactly("alice");
-        assertThat(repository.getActiveConfig().rbac().groups().get("admins").clients())
-                .containsExactly("bob", "alice");
-    }
-
-    @Test
     void addsClientWithAppliedConsistencyWaitsForApplyMode() throws Exception {
         // given
         startServer();
@@ -298,11 +276,172 @@ class ClientSliceTest extends AdminHttpSliceTestBase {
     }
 
     @Test
-    void patchReplacesClientGroups() throws Exception {
+    void putCreatingAClientLeavesGroupMembershipAlone() throws Exception {
+        // given: the group lists 'alice' before the client exists
+        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
+                .updateRbac(DynamicConfig.empty().rbac()
+                        .upsertGroup("producers", new GroupConfig(List.of("alice"), List.of("writer")))));
+        startServer();
+
+        // when
+        var response = send("PUT", "/auth/clients/alice", "{\"mechanism\":\"PLAIN\",\"password\":\"secret\"}");
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(repository.getActiveConfig().auth().clients()).containsKey("alice");
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "creating client 'alice' changed the membership of group 'producers'")
+                .containsExactly("alice");
+    }
+
+    @Test
+    void putUpdatingAClientWithANewPasswordLeavesGroupMembershipAlone() throws Exception {
         // given
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
-                .updateAuth(DynamicConfig.empty().auth()
-                        .upsertClient("alice", client("PLAIN", "secret")))
+                .updateAuth(DynamicConfig.empty().auth().upsertClient("alice", client("PLAIN", "secret")))
+                .updateRbac(DynamicConfig.empty().rbac()
+                        .upsertGroup("producers", new GroupConfig(List.of("alice", "bob"), List.of("writer")))));
+        startServer();
+
+        // when
+        var response = send("PUT", "/auth/clients/alice", "{\"mechanism\":\"PLAIN\",\"password\":\"other\"}");
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(repository.getActiveConfig().auth().clients().get("alice").password().verify("other"))
+                .withFailMessage(() -> "the new password of client 'alice' was not applied")
+                .isTrue();
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "updating client 'alice' changed the membership of group 'producers'")
+                .containsExactly("alice", "bob");
+    }
+
+    @Test
+    void putUpdatingAClientWithTheSamePasswordLeavesGroupMembershipAlone() throws Exception {
+        // given
+        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
+                .updateAuth(DynamicConfig.empty().auth().upsertClient("alice", client("PLAIN", "secret")))
+                .updateRbac(DynamicConfig.empty().rbac()
+                        .upsertGroup("producers", new GroupConfig(List.of("alice", "bob"), List.of("writer")))));
+        startServer();
+
+        // when
+        var response = send("PUT", "/auth/clients/alice", "{\"mechanism\":\"PLAIN\",\"password\":\"secret\"}");
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "re-putting client 'alice' changed the membership of group 'producers'")
+                .containsExactly("alice", "bob");
+    }
+
+    @Test
+    void patchingThePasswordLeavesGroupMembershipAlone() throws Exception {
+        // given
+        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
+                .updateAuth(DynamicConfig.empty().auth().upsertClient("alice", client("PLAIN", "secret")))
+                .updateRbac(DynamicConfig.empty().rbac()
+                        .upsertGroup("producers", new GroupConfig(List.of("alice"), List.of("writer")))));
+        startServer();
+
+        // when
+        var response = send("PATCH", "/auth/clients/alice", "{\"password\":\"other\"}");
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "patching the password of client 'alice' changed the membership of group 'producers'")
+                .containsExactly("alice");
+    }
+
+    @Test
+    void patchingTheMechanismLeavesGroupMembershipAlone() throws Exception {
+        // given
+        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
+                .updateAuth(DynamicConfig.empty().auth().upsertClient("alice", client("PLAIN", "secret")))
+                .updateRbac(DynamicConfig.empty().rbac()
+                        .upsertGroup("producers", new GroupConfig(List.of("alice"), List.of("writer")))));
+        startServer();
+
+        // when
+        var response = send("PATCH", "/auth/clients/alice", "{\"mechanism\":\"SCRAM-SHA-256\"}");
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "patching the mechanism of client 'alice' changed the membership of group 'producers'")
+                .containsExactly("alice");
+    }
+
+    @Test
+    void putIgnoresGroupsInTheBodyAndLeavesEveryGroupAlone() throws Exception {
+        // given
+        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
+                .updateRbac(DynamicConfig.empty().rbac()
+                        .upsertGroup("producers", new GroupConfig(List.of(), List.of("writer")))
+                        .upsertGroup("admins", new GroupConfig(List.of("bob"), List.of("admin")))));
+        startServer();
+
+        // when
+        var response = send("PUT", "/auth/clients/alice", """
+                {"mechanism":"PLAIN","password":"secret","groups":["producers","admins"]}
+                """);
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(repository.getActiveConfig().auth().clients()).containsKey("alice");
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "the 'groups' field of the PUT body added client 'alice' to group 'producers'")
+                .isEmpty();
+        assertThat(repository.getActiveConfig().rbac().groups().get("admins").clients())
+                .withFailMessage(() -> "the 'groups' field of the PUT body added client 'alice' to group 'admins'")
+                .containsExactly("bob");
+    }
+
+    @Test
+    void putWithEmptyGroupsInTheBodyLeavesGroupMembershipAlone() throws Exception {
+        // given
+        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
+                .updateAuth(DynamicConfig.empty().auth().upsertClient("alice", client("PLAIN", "secret")))
+                .updateRbac(DynamicConfig.empty().rbac()
+                        .upsertGroup("producers", new GroupConfig(List.of("alice"), List.of("writer")))));
+        startServer();
+
+        // when
+        var response = send("PUT", "/auth/clients/alice", """
+                {"mechanism":"PLAIN","password":"secret","groups":[]}
+                """);
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "an empty 'groups' field removed client 'alice' from group 'producers'")
+                .containsExactly("alice");
+    }
+
+    @Test
+    void putNamingAnUnknownGroupStillWritesTheClient() throws Exception {
+        // given
+        startServer();
+
+        // when
+        var response = send("PUT", "/auth/clients/alice", """
+                {"mechanism":"PLAIN","password":"secret","groups":["missing"]}
+                """);
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(repository.getActiveConfig().auth().clients()).containsKey("alice");
+        assertThat(repository.getActiveConfig().rbac().groups())
+                .withFailMessage(() -> "the 'groups' field of the PUT body created group 'missing'")
+                .doesNotContainKey("missing");
+    }
+
+    @Test
+    void patchWithOnlyGroupsHasNothingToPatchAndLeavesGroupsAlone() throws Exception {
+        // given
+        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
+                .updateAuth(DynamicConfig.empty().auth().upsertClient("alice", client("PLAIN", "secret")))
                 .updateRbac(DynamicConfig.empty().rbac()
                         .upsertGroup("producers", new GroupConfig(List.of("alice"), List.of("writer")))
                         .upsertGroup("admins", new GroupConfig(List.of(), List.of("admin")))));
@@ -314,25 +453,42 @@ class ClientSliceTest extends AdminHttpSliceTestBase {
                 """);
 
         // then
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients()).isEmpty();
-        assertThat(repository.getActiveConfig().rbac().groups().get("admins").clients())
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("no fields to patch");
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "a groups-only patch removed client 'alice' from group 'producers'")
                 .containsExactly("alice");
+        assertThat(repository.getActiveConfig().rbac().groups().get("admins").clients())
+                .withFailMessage(() -> "a groups-only patch added client 'alice' to group 'admins'")
+                .isEmpty();
     }
 
     @Test
-    void rejectsUnknownClientGroup() throws Exception {
+    void patchIgnoresGroupsAlongsideOtherFields() throws Exception {
         // given
+        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
+                .updateAuth(DynamicConfig.empty().auth().upsertClient("alice", client("PLAIN", "secret")))
+                .updateRbac(DynamicConfig.empty().rbac()
+                        .upsertGroup("producers", new GroupConfig(List.of("alice"), List.of("writer")))
+                        .upsertGroup("admins", new GroupConfig(List.of(), List.of("admin")))));
         startServer();
 
         // when
-        var response = send("PUT", "/auth/clients/alice", """
-                {"mechanism":"PLAIN","password":"secret","groups":["missing"]}
+        var response = send("PATCH", "/auth/clients/alice", """
+                {"password":"other","groups":["admins"]}
                 """);
 
         // then
-        assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(repository.getActiveConfig().auth().clients()).doesNotContainKey("alice");
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(repository.getActiveConfig().auth().clients().get("alice").password().verify("other"))
+                .withFailMessage(() -> "the patched password of client 'alice' was not applied")
+                .isTrue();
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "the 'groups' field of the patch removed client 'alice' from group 'producers'")
+                .containsExactly("alice");
+        assertThat(repository.getActiveConfig().rbac().groups().get("admins").clients())
+                .withFailMessage(() -> "the 'groups' field of the patch added client 'alice' to group 'admins'")
+                .isEmpty();
     }
 
     @Test
@@ -488,35 +644,50 @@ class ClientSliceTest extends AdminHttpSliceTestBase {
     }
 
     @Test
-    void refusesClientWritesThatChangeAManagedGroupsMembership() throws Exception {
-        // given: bob is in the managed group 'producers', carol is in no group
+    void clientWritesDoNotNeedOwnershipOfTheManagedGroupsListingTheClient() throws Exception {
+        // given: unmanaged client 'bob' is listed in the operator-managed group 'producers'
         auth = operatorAuth();
-        var base = DynamicConfig.empty().updateAuth(DynamicConfig.empty().auth()
-                .upsertClient("bob", client("PLAIN", "secret"))
-                .upsertClient("carol", client("PLAIN", "secret")));
-        var config = base.updateRbac(base.rbac().upsertGroup("producers", new GroupConfig(List.of("bob"), List.of(), OPERATOR)));
-        repository = new FakeDynamicConfigRepository(config);
+        var base = DynamicConfig.empty().updateAuth(DynamicConfig.empty().auth().upsertClient("bob", client("PLAIN", "secret")));
+        var group = new GroupConfig(List.of("bob"), List.of(), OPERATOR);
+        repository = new FakeDynamicConfigRepository(base.updateRbac(base.rbac().upsertGroup("producers", group)));
         startServer();
         var studio = bearer(login("admin@kawa", "s3cret"));
 
         // when
-        var joinResp = send("PUT", "/auth/clients/carol", "{\"mechanism\":\"PLAIN\",\"password\":\"secret\",\"groups\":[\"producers\"]}", studio);
-        var leaveResp = send("PATCH", "/auth/clients/bob", "{\"groups\":[]}", studio);
-        var deleteResp = send("DELETE", "/auth/clients/bob", null, studio);
+        var putResp = send("PUT", "/auth/clients/bob", "{\"mechanism\":\"PLAIN\",\"password\":\"put-secret\"}", studio);
+        var patchResp = send("PATCH", "/auth/clients/bob", "{\"password\":\"patch-secret\"}", studio);
 
         // then
-        for (var response : List.of(joinResp, leaveResp, deleteResp)) {
-            assertThat(response).hasStatusCode(409);
-            assertThatJson(response.body()).isEqualTo("""
-                    {"error": "group 'producers' is managed by kawa-operator; change it through Kubernetes"}
-                    """);
-        }
+        assertThat(putResp).hasStatusCode(200);
+        assertThat(patchResp).hasStatusCode(200);
         assertThat(repository.getActiveConfig().rbac().groups().get("producers"))
-                .withFailMessage(() -> "a refused client write changed managed group 'producers'")
-                .isEqualTo(new GroupConfig(List.of("bob"), List.of(), OPERATOR));
+                .withFailMessage(() -> "a client write changed managed group 'producers'")
+                .isEqualTo(group);
+    }
+
+    @Test
+    void refusesDeletingAClientListedInAManagedGroupToAnyoneButTheGroupOwner() throws Exception {
+        // given: unmanaged client 'bob' is listed in the operator-managed group 'producers'
+        auth = operatorAuth();
+        var base = DynamicConfig.empty().updateAuth(DynamicConfig.empty().auth().upsertClient("bob", client("PLAIN", "secret")));
+        var config = base.updateRbac(base.rbac().upsertGroup("producers", new GroupConfig(List.of("bob"), List.of(), OPERATOR)));
+        repository = new FakeDynamicConfigRepository(config);
+        startServer();
+
+        // when
+        var studioDeleteResp = send("DELETE", "/auth/clients/bob", null, bearer(login("admin@kawa", "s3cret")));
+
+        // then
+        assertThat(studioDeleteResp).hasStatusCode(409);
+        assertThatJson(studioDeleteResp.body()).isEqualTo("""
+                {"error": "group 'producers' is managed by kawa-operator; change it through Kubernetes"}
+                """);
         assertThat(repository.getActiveConfig().auth().clients())
-                .withFailMessage(() -> "a refused client write changed the clients")
+                .withFailMessage(() -> "a refused delete removed client 'bob'")
                 .isEqualTo(config.auth().clients());
+        assertThat(repository.getActiveConfig().rbac().groups().get("producers").clients())
+                .withFailMessage(() -> "a refused delete changed managed group 'producers'")
+                .containsExactly("bob");
     }
 
     @Test
