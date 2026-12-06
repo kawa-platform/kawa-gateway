@@ -11,18 +11,13 @@ import io.jonasg.kawa.http.configchange.ConsistencyAwareUpdater;
 import io.jonasg.kawa.http.configchange.NotFoundException;
 import io.jonasg.kawa.http.configchange.Ownership;
 import io.jonasg.kawa.plugin.auth.KawaPrincipal;
-import org.jspecify.annotations.NullUnmarked;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
-/// Owns the auth client section of the gateway config snapshot, including group
-/// membership synchronization. Every write honours [Ownership]: a managed client, and a managed
-/// group whose membership a client write would change, only change through their owner.
+/// Owns the auth client section of the gateway config snapshot. Client writes never touch group
+/// membership, which is owned by `/rbac/groups`; only deleting a client removes it from every group.
+/// Every write honours [Ownership]: a managed client only changes through its owner.
 public final class AuthClientService {
 
     private static final String KIND = "client";
@@ -41,8 +36,7 @@ public final class AuthClientService {
 
     ClientConfig upsertClient(KawaPrincipal caller, String name, ClientConfigRequest request, Consistency consistency) {
         ClientConfig client = ClientConfig.fromPlaintext(request.mechanism(), request.password()).withManagedBy(Ownership.stamp(caller));
-        List<String> groups = request.groups() == null ? List.of() : request.groups();
-        updater.update(consistency, config -> updateClient(config, caller, name, client, groups));
+        updater.update(consistency, config -> updateClient(config, caller, name, client));
         return client;
     }
 
@@ -53,7 +47,7 @@ public final class AuthClientService {
             throw new NotFoundException("client '" + name + "' not found");
         }
         ClientConfigRequest body = patch.toRequest();
-        if (body.mechanism() == null && body.password() == null && body.groups() == null) {
+        if (body.mechanism() == null && body.password() == null) {
             throw new IllegalArgumentException("no fields to patch");
         }
         String mechanism = body.mechanism() == null ? current.mechanism() : body.mechanism();
@@ -61,7 +55,7 @@ public final class AuthClientService {
                 ? current.password()
                 : HashedPassword.fromPlaintext(Mechanism.fromWireName(mechanism), body.password());
         ClientConfig client = new ClientConfig(mechanism, password, Ownership.stamp(caller));
-        updater.update(consistency, config -> updateClient(config, caller, name, client, body.groups()));
+        updater.update(consistency, config -> updateClient(config, caller, name, client));
         return client;
     }
 
@@ -104,46 +98,10 @@ public final class AuthClientService {
         });
     }
 
-    /// Writes `client` and makes it a member of exactly `groupNames` (its current groups when
-    /// `null`). Refused when the client, or a group whose membership changes, is managed by someone
-    /// other than `caller`.
-    @NullUnmarked
-    private DynamicConfig updateClient(
-            DynamicConfig config,
-            KawaPrincipal caller,
-            String name,
-            ClientConfig client,
-            List<String> groupNames
-    ) {
+    /// Writes `client`. Refused when the client is managed by someone other than `caller`.
+    private DynamicConfig updateClient(DynamicConfig config, KawaPrincipal caller, String name, ClientConfig client) {
         requireClientOwner(config, name, caller);
-        if (groupNames == null) {
-            groupNames = groupsForClient(config, name);
-        }
-        Set<String> selectedGroups = new HashSet<>(groupNames);
-        for (String groupName : selectedGroups) {
-            if (!config.rbac().groups().containsKey(groupName)) {
-                throw new IllegalArgumentException("group '" + groupName + "' not found");
-            }
-        }
-        config.rbac().groups().forEach((groupName, group) -> {
-            if (group.clients().contains(name) != selectedGroups.contains(groupName)) {
-                Ownership.requireOwner("group", groupName, group.managedBy(), caller);
-            }
-        });
-        var groups = config.rbac().groups().entrySet().stream().collect(
-                Collectors.toMap(
-                        Map.Entry::getKey,
-                        entry -> {
-                            List<String> clients = entry.getValue().clients().stream()
-                                    .filter(clientName -> !clientName.equals(name))
-                                    .collect(Collectors.toCollection(ArrayList::new));
-                            if (selectedGroups.contains(entry.getKey())) {
-                                clients.add(name);
-                            }
-                            return entry.getValue().withClients(clients);
-                        }));
-        return config.updateAuth(config.auth().upsertClient(name, client))
-                .updateRbac(new RbacConfig(config.rbac().roles(), groups));
+        return config.updateAuth(config.auth().upsertClient(name, client));
     }
 
     private static void requireClientOwner(DynamicConfig config, String name, KawaPrincipal caller) {
@@ -151,12 +109,5 @@ public final class AuthClientService {
         if (existing != null) {
             Ownership.requireOwner(KIND, name, existing.managedBy(), caller);
         }
-    }
-
-    private List<String> groupsForClient(DynamicConfig config, String name) {
-        return config.rbac().groups().entrySet().stream()
-                .filter(entry -> entry.getValue().clients().contains(name))
-                .map(Map.Entry::getKey)
-                .toList();
     }
 }
