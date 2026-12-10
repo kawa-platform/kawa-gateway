@@ -12,7 +12,7 @@
 # ---- build stage ------------------------------------------------------------
 # Maven always runs on the builder's native platform: the jar is architecture-independent, so a
 # multi-arch build (linux/amd64,linux/arm64) only builds the thin runtime stage per architecture.
-FROM --platform=$BUILDPLATFORM eclipse-temurin:26-jdk-jammy AS build
+FROM --platform=$BUILDPLATFORM eclipse-temurin:27-jdk-resolute AS build
 
 WORKDIR /workspace
 
@@ -59,7 +59,7 @@ RUN --mount=type=cache,target=/root/.m2 \
     ./mvnw -B clean package -DskipTests -pl kawa-server -am
 
 # ---- runtime stage ----------------------------------------------------------
-FROM eclipse-temurin:26-jre-alpine AS runtime
+FROM eclipse-temurin:27-jre-alpine AS runtime
 
 LABEL org.opencontainers.image.title="kawa-gateway" \
       org.opencontainers.image.description="High-performance Kafka gateway" \

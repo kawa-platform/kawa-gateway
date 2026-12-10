@@ -1,17 +1,17 @@
 # AGENTS.md
 
 Kafka Access Gateway (`kawa`): a Netty-based gateway that terminates Kafka client connections and enforces RBAC/ACLs
-before forwarding requests to a real Kafka cluster. Maven multi-module, Java 26.
+before forwarding requests to a real Kafka cluster. Maven multi-module, Java 27.
 
 ## Build & run
 
 - Build with the repo wrapper: `./mvnw` (failsafe/surefire logs land under
   `target/`).
-- **The JVM must be Java 26.** `pom.xml` sets `maven.compiler.release=26`. The repo pins the JDK via `.sdkmanrc`
-  (`java=26-tem`) — SDKMAN auto-env loads it on entering the repo (enable `sdkman_auto_env` in `~/.sdkmanrc`). The
+- **The JVM must be Java 27.** `pom.xml` sets `maven.compiler.release=27`. The repo pins the JDK via `.sdkmanrc`
+  (`java=27.0.1.1+4-tem`) — SDKMAN auto-env loads it on entering the repo (enable `sdkman_auto_env` in `~/.sdkmanrc`). The
   default `JAVA_HOME` is Java 21 and fails with
-  `class file version 70.0 ... only recognizes ... up to 65.0`, so if auto-env doesn't apply, set it explicitly:
-  `JAVA_HOME=$HOME/.sdkman/candidates/java/26-tem`
+  `class file version 71.0 ... only recognizes ... up to 65.0`, so if auto-env doesn't apply, set it explicitly:
+  `JAVA_HOME=$HOME/.sdkman/candidates/java/27.0.1.1+4-tem`
 - **Do NOT pass `-Pca`** — that flag is specific to the separate `~/dev/bac`
   projects and doesn't exist in this repo.
 - **Maven version management:** every version number lives in the parent `pom.xml` - as a property in
@@ -19,7 +19,7 @@ before forwarding requests to a real Kafka cluster. Maven multi-module, Java 26.
   Module POMs declare dependencies and plugins without `<version>`; internal reactor dependencies use
   `${project.version}`.
 - Single module + its upstream deps:
-  `./mvnw -pl <module> -am test` (with the Java 26 JDK active via `.sdkmanrc`).
+  `./mvnw -pl <module> -am test` (with the Java 27 JDK active via `.sdkmanrc`).
 - Single test class:
   `./mvnw -pl <module> -am test -Dtest=ClassName -Dsurefire.failIfNoSpecifiedTests=false`
 

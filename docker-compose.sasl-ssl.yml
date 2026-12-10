@@ -19,7 +19,7 @@ x-tls-password: &tls-password changeit
 
 services:
   certs:
-    image: eclipse-temurin:26-jdk-jammy
+    image: eclipse-temurin:27-jdk-resolute
     container_name: kawa-certs-sasl-ssl
     environment:
       PASS: *tls-password
