@@ -123,7 +123,7 @@ class FetchVirtualTopicTransformReloadTest {
     /// Makes `orders` a filtered virtual topic and fetches it; only the returned reference is kept.
     private WeakReference<CelFilterConfig> fetchThroughFilter(VirtualTopicManager virtualTopics, FetchVirtualTopicTransform transform) {
         var filter = new CelFilterConfig("value.a > 1");
-        virtualTopics.reload(Map.of("orders", new VirtualTopicConfig("orders.raw", filter, false, new JsonFormatConfig())));
+        virtualTopics.reload(Map.of("orders", new VirtualTopicConfig("orders.raw", filter, new JsonFormatConfig())));
         fetch(transform);
         return new WeakReference<>(filter);
     }
@@ -132,7 +132,7 @@ class FetchVirtualTopicTransformReloadTest {
     /// reference is kept.
     private WeakReference<XmlFormatConfig> fetchConvertedToXml(VirtualTopicManager virtualTopics, FetchVirtualTopicTransform transform) {
         var outputFormat = new XmlFormatConfig(DecodeErrorPolicy.SKIP, "order");
-        virtualTopics.reload(Map.of("orders", new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(),
+        virtualTopics.reload(Map.of("orders", new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(),
                 List.of(new ConvertTransformationConfig(outputFormat)), null)));
         fetch(transform);
         return new WeakReference<>(outputFormat);
@@ -144,11 +144,11 @@ class FetchVirtualTopicTransformReloadTest {
     }
 
     private static VirtualTopicConfig filtered(String expression) {
-        return new VirtualTopicConfig("orders.raw", new CelFilterConfig(expression), false, new JsonFormatConfig());
+        return new VirtualTopicConfig("orders.raw", new CelFilterConfig(expression), new JsonFormatConfig());
     }
 
     private static VirtualTopicConfig convertedToXml(String root) {
-        return new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(),
+        return new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(),
                 List.of(new ConvertTransformationConfig(new XmlFormatConfig(DecodeErrorPolicy.SKIP, root))), null);
     }
 

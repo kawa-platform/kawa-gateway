@@ -114,7 +114,7 @@ class VirtualTopicInterceptorTest {
             "customers", new VirtualTopicConfig("customers-v2"),
             "events", new VirtualTopicConfig("events-v2",
                     new HeaderEqualsFilterConfig("tenant", "acme")),
-            "legacy", new VirtualTopicConfig("legacy-v1", null, true)));
+            "legacy", new VirtualTopicConfig("legacy-v1", null)));
 
     private final VirtualTopicInterceptor interceptor = new VirtualTopicInterceptor(virtualTopics);
 
@@ -354,21 +354,6 @@ class VirtualTopicInterceptorTest {
                 .contains("orders-v2");
     }
 
-    @Test
-    void rewritesMetadataResponseTopics() {
-        var data = new MetadataResponseData();
-        addTopic(data, "orders-v2");
-        addTopic(data, "customers-v2");
-        addTopic(data, "internal-hidden-topic");
-
-        interceptor.onResponse(context, response(METADATA, data));
-
-        // physical topics backing a virtual topic are hidden: renamed to their virtual name in
-        // place rather than exposed alongside it. Non-virtual topics pass through untouched.
-        assertThat(data.topics()).extracting("name")
-                .containsExactly("orders", "customers", "internal-hidden-topic");
-    }
-
     private static void addTopic(
             MetadataResponseData data,
             String name
@@ -538,7 +523,7 @@ class VirtualTopicInterceptorTest {
     void fetchesEveryRecordOfThePhysicalTopicWhenItsVirtualTopicsFilter() {
         // given orders-eu exposes the physical topic, and both virtual topics on it filter by region
         var virtualTopics = new LinkedHashMap<String, VirtualTopicConfig>();
-        virtualTopics.put("orders-eu", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu"), true));
+        virtualTopics.put("orders-eu", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu")));
         virtualTopics.put("orders-us", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "us")));
         var regionalInterceptor = new VirtualTopicInterceptor(new VirtualTopicManager(virtualTopics));
         GatewayContext requestContext = freshContext();
@@ -732,7 +717,7 @@ class VirtualTopicInterceptorTest {
     void filtersOnStoredValuesThenTransformsFetchedRecords() {
         // given a virtual topic that filters on the stored status field and then renames it
         var manager = new VirtualTopicManager(Map.of("paid", new VirtualTopicConfig("orders-raw",
-                new CelFilterConfig("value.status == \"PAID\""), false, new JsonFormatConfig(),
+                new CelFilterConfig("value.status == \"PAID\""), new JsonFormatConfig(),
                 List.of(new RenameFieldTransformationConfig("status", "state")), null)));
         var transforming = new VirtualTopicInterceptor(manager);
         var requestData = new FetchRequestData();
@@ -758,7 +743,7 @@ class VirtualTopicInterceptorTest {
     @Test
     void transformsIdleIncrementalFetchResponsesViaSession() {
         // given a fetch session bound on a full fetch for a transformed virtual topic
-        var manager = new VirtualTopicManager(Map.of("orders", new VirtualTopicConfig("orders-raw", null, false,
+        var manager = new VirtualTopicManager(Map.of("orders", new VirtualTopicConfig("orders-raw", null,
                 new JsonFormatConfig(), List.of(new RenameFieldTransformationConfig("a", "b")), null)));
         var sessions = new FetchSessionRegistry();
         var sessionInterceptor = new VirtualTopicInterceptor(manager, sessions);
@@ -784,7 +769,7 @@ class VirtualTopicInterceptorTest {
     @Test
     void deliversAnExposedPhysicalTopicAsStored() {
         // given a transformed virtual topic whose physical topic stays exposed
-        var manager = new VirtualTopicManager(Map.of("orders", new VirtualTopicConfig("orders-raw", null, true,
+        var manager = new VirtualTopicManager(Map.of("orders", new VirtualTopicConfig("orders-raw", null,
                 new JsonFormatConfig(), List.of(new RenameFieldTransformationConfig("a", "b")), null)));
         var transforming = new VirtualTopicInterceptor(manager);
         var requestData = new FetchRequestData();
@@ -1736,61 +1721,11 @@ class VirtualTopicInterceptorTest {
     @Test
     void unmappedTopicsPassThroughUnchanged() {
         var data = new MetadataResponseData();
-        addTopic(data, "orders-v2");
         addTopic(data, "unmapped-topic");
 
         interceptor.onResponse(context, response(METADATA, data));
 
-        // unmapped topics pass through unchanged; the virtualized one is renamed to its virtual
-        // name in place, not exposed alongside its physical name
-        assertThat(data.topics()).extracting("name").containsExactly("orders", "unmapped-topic");
-    }
-
-    @Test
-    void exposePhysicalTopicOptInListsBothNames() {
-        var data = new MetadataResponseData();
-        addTopic(data, "orders-v2");
-        addTopic(data, "legacy-v1");
-
-        interceptor.onResponse(context, response(METADATA, data));
-
-        // "orders-v2" is hidden (renamed in place) as usual; "legacy-v1" opted in via
-        // exposePhysicalTopic: true, so it keeps its physical entry AND gets a virtual one added
-        assertThat(data.topics()).extracting("name")
-                .containsExactly("orders", "legacy-v1", "legacy");
-    }
-
-    @Test
-    void listsThePhysicalTopicWhenAnyVirtualTopicOnItExposesIt() {
-        // given orders-us alone exposes the physical topic, configured after and before orders-eu
-        var euFirst = new LinkedHashMap<String, VirtualTopicConfig>();
-        euFirst.put("orders-eu", new VirtualTopicConfig("orders-v2"));
-        euFirst.put("orders-us", new VirtualTopicConfig("orders-v2", null, true));
-        var usFirst = new LinkedHashMap<String, VirtualTopicConfig>();
-        usFirst.put("orders-us", new VirtualTopicConfig("orders-v2", null, true));
-        usFirst.put("orders-eu", new VirtualTopicConfig("orders-v2"));
-
-        // when an all-topics Metadata request is answered
-        var euFirstTopics = allTopicsMetadataNames(euFirst);
-        var usFirstTopics = allTopicsMetadataNames(usFirst);
-
-        // then the physical topic is listed in both orders
-        assertThat(euFirstTopics)
-                .withFailMessage(() -> "Metadata did not list 'orders-v2' when 'orders-eu' was configured first, got %s".formatted(euFirstTopics))
-                .contains("orders-v2");
-        assertThat(usFirstTopics)
-                .withFailMessage(() -> "Metadata did not list 'orders-v2' when 'orders-us' was configured first, got %s".formatted(usFirstTopics))
-                .contains("orders-v2");
-    }
-
-    private static List<String> allTopicsMetadataNames(Map<String, VirtualTopicConfig> virtualTopics) {
-        var metadataInterceptor = new VirtualTopicInterceptor(new VirtualTopicManager(virtualTopics));
-        GatewayContext requestContext = freshContext();
-        metadataInterceptor.onRequest(requestContext, request(METADATA, new MetadataRequestData()));
-        var responseData = new MetadataResponseData();
-        addTopic(responseData, "orders-v2");
-        metadataInterceptor.onResponse(requestContext, response(METADATA, responseData));
-        return responseData.topics().stream().map(MetadataResponseData.MetadataResponseTopic::name).toList();
+        assertThat(data.topics()).extracting("name").containsExactly("unmapped-topic");
     }
 
     @Test
@@ -1914,7 +1849,7 @@ class VirtualTopicInterceptorTest {
                 Map.of(
                         "paid-orders", new VirtualTopicConfig(
                                 "orders",
-                                new CelFilterConfig("value.status == \"PAID\""), false, new JsonFormatConfig()
+                                new CelFilterConfig("value.status == \"PAID\""), new JsonFormatConfig()
                         )
                 )
         );

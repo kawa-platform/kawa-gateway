@@ -611,12 +611,12 @@ class VirtualTopicRecordTransformerTest {
     }
 
     private static VirtualTopic topic(SchemaRegistries registries, PayloadFormatConfig valueFormat, TransformationConfig... steps) {
-        var config = new VirtualTopicConfig("orders.raw", null, false, valueFormat, List.of(steps), null);
+        var config = new VirtualTopicConfig("orders.raw", null, valueFormat, List.of(steps), null);
         return new VirtualTopicManager(Map.of("orders", config), registries).virtualTopic("orders").orElseThrow();
     }
 
     private static VirtualTopic headerOnlyTopic(TransformationConfig... steps) {
-        var config = new VirtualTopicConfig("orders.raw", null, false, null, List.of(steps), null);
+        var config = new VirtualTopicConfig("orders.raw", null, null, List.of(steps), null);
         return new VirtualTopicManager(Map.of("orders", config), SchemaRegistries.NONE).virtualTopic("orders").orElseThrow();
     }
 

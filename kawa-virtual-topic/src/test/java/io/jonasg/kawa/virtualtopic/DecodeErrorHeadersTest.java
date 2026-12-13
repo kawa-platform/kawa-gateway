@@ -355,7 +355,7 @@ class DecodeErrorHeadersTest {
     }
 
     private static VirtualTopic topic(@Nullable VirtualTopicFilterConfig filter, JsonFormatConfig valueFormat, TransformationConfig... steps) {
-        var config = new VirtualTopicConfig("orders.raw", filter, false, valueFormat, List.of(steps), null);
+        var config = new VirtualTopicConfig("orders.raw", filter, valueFormat, List.of(steps), null);
         return new VirtualTopicManager(Map.of("orders", config), SchemaRegistries.NONE).virtualTopic("orders").orElseThrow();
     }
 

@@ -62,12 +62,9 @@ class DescribeTopicMcpToolSliceTest extends McpSliceTestBase {
                                 "valueFormat" : {
                                   "type" : "string",
                                   "enum" : [ "json", "avro", "raw" ]
-                                },
-                                "exposesPhysicalTopic" : {
-                                  "type" : "boolean"
                                 }
                               },
-                              "required" : [ "topicName", "valueFormat", "exposesPhysicalTopic" ],
+                              "required" : [ "topicName", "valueFormat" ],
                               "additionalProperties" : false
                             },
                             "physicalTopic" : {
@@ -188,8 +185,7 @@ class DescribeTopicMcpToolSliceTest extends McpSliceTestBase {
                        "type": "headerEquals",
                        "description": "header 'region' equals 'eu'"
                      },
-                     "valueFormat": "json",
-                     "exposesPhysicalTopic": true
+                     "valueFormat": "json"
                    },
                    "physicalTopic": {
                      "name": "orders-v2",
@@ -235,8 +231,7 @@ class DescribeTopicMcpToolSliceTest extends McpSliceTestBase {
                        "type": "headerEquals",
                        "description": "header 'region' equals 'eu'"
                      },
-                     "valueFormat": "json",
-                     "exposesPhysicalTopic": true
+                     "valueFormat": "json"
                    },
                    "physicalTopic": {
                      "name": "orders-v2",
@@ -284,7 +279,7 @@ class DescribeTopicMcpToolSliceTest extends McpSliceTestBase {
     /// The virtual topic `orders`, which maps to `orders-v2` and keeps only records with `region` = `eu`.
     private static VirtualTopicManager ordersVirtualTopic() {
         return new VirtualTopicManager(Map.of(
-                "orders", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu"), true,
+                "orders", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu"),
                         new JsonFormatConfig())));
     }
 }

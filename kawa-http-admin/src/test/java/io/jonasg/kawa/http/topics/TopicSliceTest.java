@@ -62,7 +62,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
         virtualTopics = new VirtualTopicManager(Map.of(
                 "orders", new VirtualTopicConfig("orders-v2"),
                 "customers", new VirtualTopicConfig("crm.customers",
-                        new HeaderEqualsFilterConfig("tenant", "acme"), true)));
+                        new HeaderEqualsFilterConfig("tenant", "acme"))));
         cache = cacheWith(
                 topic("orders-v2", 3, 2),
                 topic("crm.customers", 2, 3),
@@ -83,7 +83,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                             "name": "orders",
                             "partitions": 3,
                             "replicationFactor": 2,
-                            "exposePhysicalTopic": false,
                             "filter": null,
                             "physicalTopic": "orders-v2",
                             "valueFormat": null,
@@ -97,7 +96,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                             "replicationFactor": 2,
                             "filter": null,
                             "physicalTopic": null,
-                            "exposePhysicalTopic": null,
                             "valueFormat": null,
                             "transformations": null,
                             "managedBy": null
@@ -107,7 +105,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                             "name": "customers",
                             "partitions": 2,
                             "replicationFactor": 3,
-                            "exposePhysicalTopic": true,
                             "filter": {
                               "kind": "header",
                               "expression": "tenant=acme"
@@ -124,7 +121,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                             "replicationFactor": 3,
                             "filter": null,
                             "physicalTopic": null,
-                            "exposePhysicalTopic": null,
                             "valueFormat": null,
                             "transformations": null,
                             "managedBy": null
@@ -136,7 +132,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                             "replicationFactor": 1,
                             "filter": null,
                             "physicalTopic": null,
-                            "exposePhysicalTopic": null,
                             "valueFormat": null,
                             "transformations": null,
                             "managedBy": null
@@ -163,7 +158,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
         // given
         virtualTopics = new VirtualTopicManager(Map.of(
                 "audit", new VirtualTopicConfig("audit-v1",
-                        new CelFilterConfig("headers.tenant == \"acme\""), false)));
+                        new CelFilterConfig("headers.tenant == \"acme\""))));
         cache = cacheWith(topic("audit-v1", 1, 1));
         startServer();
 
@@ -178,7 +173,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                   "name": "audit",
                   "partitions": 1,
                   "replicationFactor": 1,
-                  "exposePhysicalTopic": false,
                   "filter": {
                     "kind": "cel",
                     "expression": "headers.tenant == \\\"acme\\\""
@@ -195,7 +189,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                   "replicationFactor": 1,
                   "filter": null,
                   "physicalTopic": null,
-                  "exposePhysicalTopic": null,
                   "valueFormat": null,
                   "transformations": null,
                   "managedBy": null
@@ -208,11 +201,11 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
         // given
         virtualTopics = new VirtualTopicManager(Map.of(
                 "contains", new VirtualTopicConfig("contains-v1",
-                        new HeaderContainsFilterConfig("tenant", "acm"), false),
+                        new HeaderContainsFilterConfig("tenant", "acm")),
                 "startsWith", new VirtualTopicConfig("starts-v1",
-                        new HeaderStartsWithFilterConfig("tenant", "ac"), false),
+                        new HeaderStartsWithFilterConfig("tenant", "ac")),
                 "matches", new VirtualTopicConfig("matches-v1",
-                        new HeaderMatchesFilterConfig("tenant", "eu.*"), false)));
+                        new HeaderMatchesFilterConfig("tenant", "eu.*"))));
         cache = cacheWith(topic("contains-v1", 1, 1), topic("starts-v1", 1, 1), topic("matches-v1", 1, 1));
         startServer();
 
@@ -230,7 +223,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                             "name": "contains",
                             "partitions": 1,
                             "replicationFactor": 1,
-                            "exposePhysicalTopic": false,
                             "filter": {
                               "kind": "headerContains",
                               "expression": "tenant contains acm"
@@ -245,7 +237,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                             "name": "startsWith",
                             "partitions": 1,
                             "replicationFactor": 1,
-                            "exposePhysicalTopic": false,
                             "filter": {
                               "kind": "headerStartsWith",
                               "expression": "tenant starts with ac"
@@ -260,7 +251,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                             "name": "matches",
                             "partitions": 1,
                             "replicationFactor": 1,
-                            "exposePhysicalTopic": false,
                             "filter": {
                               "kind": "headerMatches",
                               "expression": "tenant matches eu.*"
@@ -277,7 +267,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                           "replicationFactor": 1,
                           "filter": null,
                           "physicalTopic": null,
-                          "exposePhysicalTopic": null,
                           "valueFormat": null,
                           "transformations": null,
                           "managedBy": null
@@ -289,7 +278,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                           "replicationFactor": 1,
                           "filter": null,
                           "physicalTopic": null,
-                          "exposePhysicalTopic": null,
                           "valueFormat": null,
                           "transformations": null,
                           "managedBy": null
@@ -301,7 +289,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                           "replicationFactor": 1,
                           "filter": null,
                           "physicalTopic": null,
-                          "exposePhysicalTopic": null,
                           "valueFormat": null,
                           "transformations": null,
                           "managedBy": null
@@ -328,7 +315,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                   "name": "orders",
                   "partitions": 0,
                   "replicationFactor": 0,
-                  "exposePhysicalTopic": false,
                   "filter": null,
                   "physicalTopic": "orders-v2",
                   "valueFormat": null,
@@ -554,7 +540,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                 .containsEntry("paid-orders", new VirtualTopicConfig(
                         "orders",
                         new CelFilterConfig("value.status == \"PAID\""),
-                        false,
                         new JsonFormatConfig(DecodeErrorPolicy.INCLUDE)));
         assertThatJson(response.body()).inPath("valueFormat").isEqualTo("""
                 {"type": "json", "onDecodeError": "include"}
@@ -582,7 +567,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
         assertThat(created.statusCode()).isEqualTo(201);
         assertThat(repository.getActiveConfig().virtualTopics().get("paid-orders"))
                 .withFailMessage(() -> "'errorHeader: false' was not stored: " + repository.getActiveConfig().virtualTopics())
-                .isEqualTo(new VirtualTopicConfig("orders", new CelFilterConfig("value.status == \"PAID\"", false), false,
+                .isEqualTo(new VirtualTopicConfig("orders", new CelFilterConfig("value.status == \"PAID\"", false),
                         new JsonFormatConfig(DecodeErrorPolicy.INCLUDE),
                         List.of(new RenameFieldTransformationConfig("a", "b", false)), null));
     }
@@ -590,7 +575,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
     @Test
     void listsErrorHeadersTurnedOff() throws Exception {
         // given
-        var config = new VirtualTopicConfig("orders", new CelFilterConfig("value.status == \"PAID\"", false), false,
+        var config = new VirtualTopicConfig("orders", new CelFilterConfig("value.status == \"PAID\"", false),
                 new JsonFormatConfig(DecodeErrorPolicy.INCLUDE),
                 List.of(new RenameFieldTransformationConfig("a", "b", false)), null);
         virtualTopics = new VirtualTopicManager(Map.of("paid-orders", config));
@@ -654,7 +639,6 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
                 .containsEntry("eu-orders", new VirtualTopicConfig(
                         "orders",
                         new CelFilterConfig("value.region == \"eu\""),
-                        false,
                         new AvroFormatConfig(DecodeErrorPolicy.SKIP)));
         assertThatJson(response.body()).inPath("valueFormat").isEqualTo("""
                 {"type": "avro", "onDecodeError": "skip"}
@@ -666,7 +650,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
         // given
         virtualTopics = new VirtualTopicManager(Map.of(
                 "paid-orders", new VirtualTopicConfig("orders",
-                        new CelFilterConfig("value.status == \"PAID\""), false, new JsonFormatConfig())));
+                        new CelFilterConfig("value.status == \"PAID\""), new JsonFormatConfig())));
         cache = cacheWith(topic("orders", 1, 1));
         startServer();
 
@@ -896,7 +880,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
         virtualTopics = new VirtualTopicManager(Map.of(
                 "orders", new VirtualTopicConfig("orders-v2"),
                 "customers", new VirtualTopicConfig("crm.customers",
-                        new HeaderEqualsFilterConfig("tenant", "acme"), true)));
+                        new HeaderEqualsFilterConfig("tenant", "acme"))));
         cache = cacheWith(
                 topic("orders-v2", 3, 2),
                 topic("crm.customers", 2, 3),
@@ -910,7 +894,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
         assertThat(topicsResp.statusCode()).isEqualTo(200);
         assertThat(topicsResp).containsExactlyTopLevelPropertyNames(
                 "type", "name", "partitions", "replicationFactor", "filter", "physicalTopic",
-                "exposePhysicalTopic", "valueFormat", "transformations", "managedBy");
+                "valueFormat", "transformations", "managedBy");
     }
 
     @Test
@@ -923,7 +907,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
 
         // then
         assertThat(postResp.statusCode()).isEqualTo(201);
-        assertThat(postResp).containsExactlyTopLevelPropertyNames("topic", "filter", "exposePhysicalTopic", "valueFormat", "transformations", "managedBy");
+        assertThat(postResp).containsExactlyTopLevelPropertyNames("topic", "filter", "valueFormat", "transformations", "managedBy");
     }
 
     @Test
@@ -960,7 +944,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
 
         // then
         assertThat(putResp.statusCode()).isEqualTo(200);
-        assertThat(putResp).containsExactlyTopLevelPropertyNames("topic", "filter", "exposePhysicalTopic", "valueFormat", "transformations", "managedBy");
+        assertThat(putResp).containsExactlyTopLevelPropertyNames("topic", "filter", "valueFormat", "transformations", "managedBy");
     }
 
     private static GovernanceRuleConfig minReplicationRule(GovernanceRuleConfig.Exemption... exemptions) {
@@ -1131,7 +1115,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
         assertThat(putResp).hasStatusCode(200);
         assertThat(repository.getActiveConfig().virtualTopics().get("orders"))
                 .withFailMessage(() -> "the operator could not rewrite its virtual topic 'orders'")
-                .isEqualTo(new VirtualTopicConfig("orders-v3", null, false, null, new ManagedBy("kawa-operator")));
+                .isEqualTo(new VirtualTopicConfig("orders-v3", null, null, new ManagedBy("kawa-operator")));
     }
 
     @Test
@@ -1215,7 +1199,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
     }
 
     private static VirtualTopicConfig managedOrders() {
-        return new VirtualTopicConfig("orders-v2", null, false, null, new ManagedBy("kawa-operator"));
+        return new VirtualTopicConfig("orders-v2", null, null, new ManagedBy("kawa-operator"));
     }
 
     /// A plugin provider that authenticates every request as a principal called `name`, acting for
@@ -1535,7 +1519,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
     @Test
     void listsTheTransformationsAndFullValueFormatOfVirtualTopics() throws Exception {
         // given
-        var withSteps = new VirtualTopicConfig("orders", null, false, new AvroFormatConfig(DecodeErrorPolicy.SKIP, "orders-value", 3),
+        var withSteps = new VirtualTopicConfig("orders", null, new AvroFormatConfig(DecodeErrorPolicy.SKIP, "orders-value", 3),
                 List.of(new DropFieldsTransformationConfig(List.of("secret"))), null);
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public", withSteps));
         virtualTopics = new VirtualTopicManager(Map.of("orders.public", withSteps));
@@ -1558,7 +1542,7 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
     void putWithoutTransformationsRemovesThem() throws Exception {
         // given
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public",
-                new VirtualTopicConfig("orders", null, false, new JsonFormatConfig(),
+                new VirtualTopicConfig("orders", null, new JsonFormatConfig(),
                         List.of(new DropFieldsTransformationConfig(List.of("secret"))), null)));
         startServer();
 
@@ -1722,5 +1706,41 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
         assertThat(repository.getActiveConfig().virtualTopics())
                 .withFailMessage(() -> "An Avro virtual topic on a cluster with a schema registry was not persisted")
                 .containsKey("orders.public");
+    }
+
+    @Test
+    void refusesPutOfAVirtualTopicDeclaringExposePhysicalTopic() throws Exception {
+        // given
+        startServer();
+
+        // when
+        var putTopicResp = send("PUT", "/topics/orders.public", """
+                {"type": "virtual", "topic": "orders", "exposePhysicalTopic": true}
+                """);
+
+        // then
+        assertThat(putTopicResp).hasStatusCode(400);
+        assertThat(putTopicResp.body()).contains("exposePhysicalTopic");
+        assertThat(repository.getActiveConfig().virtualTopics())
+                .withFailMessage(() -> "A virtual topic declaring exposePhysicalTopic was persisted")
+                .doesNotContainKey("orders.public");
+    }
+
+    @Test
+    void refusesPostOfAVirtualTopicDeclaringExposePhysicalTopic() throws Exception {
+        // given
+        startServer();
+
+        // when
+        var createTopicResp = send("POST", "/topics", """
+                {"type": "virtual", "name": "orders.public", "topic": "orders", "exposePhysicalTopic": false}
+                """);
+
+        // then
+        assertThat(createTopicResp).hasStatusCode(400);
+        assertThat(createTopicResp.body()).contains("exposePhysicalTopic");
+        assertThat(repository.getActiveConfig().virtualTopics())
+                .withFailMessage(() -> "A virtual topic declaring exposePhysicalTopic was persisted")
+                .doesNotContainKey("orders.public");
     }
 }

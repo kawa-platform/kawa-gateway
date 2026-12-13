@@ -4,7 +4,6 @@ import io.jonasg.kawa.http.configchange.ConflictException;
 import io.jonasg.kawa.http.configchange.Consistency;
 import io.jonasg.kawa.http.configchange.ForbiddenException;
 import io.jonasg.kawa.http.web.Router;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Map;
 
@@ -13,7 +12,6 @@ import java.util.Map;
 final class PostTopicHandler implements Router.Handler {
 
     private final TopicService topicService;
-    private final JsonMapper mapper = JsonMapper.builder().build();
 
     PostTopicHandler(TopicService topicService) {
         this.topicService = topicService;
@@ -23,7 +21,7 @@ final class PostTopicHandler implements Router.Handler {
     public Router.Response<?> handle(Router.Request request) {
         TopicRequest body;
         try {
-            body = mapper.readValue(request.body(), TopicRequest.class);
+            body = TopicBodyMapper.MAPPER.readValue(request.body(), TopicRequest.class);
         } catch (Exception e) {
             return Router.Response.badRequest("invalid topic body: " + e.getMessage());
         }
@@ -35,7 +33,6 @@ final class PostTopicHandler implements Router.Handler {
                     yield Router.Response.created(new VirtualTopicConfigView(
                             value.topic(),
                             value.filter(),
-                            value.exposePhysicalTopic(),
                             value.valueFormat(),
                             value.transformations(),
                             value.managedBy()));

@@ -60,10 +60,9 @@ class ListTopicsMcpToolSliceTest extends McpSliceTestBase {
                                     "required": ["type", "description"],
                                     "additionalProperties": false
                                   },
-                                  "valueFormat": {"type": "string", "enum": ["json", "avro", "raw"]},
-                                  "exposesPhysicalTopic": {"type": "boolean"}
+                                  "valueFormat": {"type": "string", "enum": ["json", "avro", "raw"]}
                                 },
-                                "required": ["name", "physicalTopic", "partitions", "replicationFactor", "valueFormat", "exposesPhysicalTopic"],
+                                "required": ["name", "physicalTopic", "partitions", "replicationFactor", "valueFormat"],
                                 "additionalProperties": false
                               }
                             },
@@ -91,7 +90,7 @@ class ListTopicsMcpToolSliceTest extends McpSliceTestBase {
     void returnsVirtualAndPhysicalTopicsAsStructuredContentAndText() throws Exception {
         // given
         virtualTopics = new VirtualTopicManager(Map.of(
-                "orders", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu"), true,
+                "orders", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu"),
                         new JsonFormatConfig())));
         cache = cacheWith(topic("orders-v2", 3, 2));
         startServer();
@@ -110,8 +109,7 @@ class ListTopicsMcpToolSliceTest extends McpSliceTestBase {
                     "partitions": 3,
                     "replicationFactor": 2,
                     "filter": {"type": "headerEquals", "description": "header 'region' equals 'eu'"},
-                    "valueFormat": "json",
-                    "exposesPhysicalTopic": true
+                    "valueFormat": "json"
                   }],
                   "physicalTopics": [{"name": "orders-v2", "partitions": 3, "replicationFactor": 2}]
                 }""");
@@ -137,8 +135,7 @@ class ListTopicsMcpToolSliceTest extends McpSliceTestBase {
                   "physicalTopic": "orders-v2",
                   "partitions": 0,
                   "replicationFactor": 0,
-                  "valueFormat": "raw",
-                  "exposesPhysicalTopic": false
+                  "valueFormat": "raw"
                 }""");
     }
 

@@ -14,8 +14,6 @@ import java.util.List;
 ///
 /// @param topic               physical topic name
 /// @param filter              optional server-side consume filter configuration
-/// @param exposePhysicalTopic when `true`, the physical topic is still listed alongside its
-///                            virtual name in Metadata responses instead of being hidden
 /// @param valueFormat         optional encoding of record values; when set, content-based filters
 ///                            see the decoded value instead of the raw string
 /// @param transformations     the value transformation steps, empty when there are none
@@ -23,7 +21,6 @@ import java.util.List;
 record VirtualTopicConfigView(
         String topic,
         VirtualTopicFilterConfig filter,
-        boolean exposePhysicalTopic,
         PayloadFormatConfig valueFormat,
         List<TransformationConfig> transformations,
         @Nullable ManagedBy managedBy

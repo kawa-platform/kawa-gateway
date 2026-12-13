@@ -152,7 +152,7 @@ class VirtualTopicsIT extends GatewayTestSupport {
     @Test
     void listsVirtualOnlyTopicsThroughGateway() throws Exception {
         assertThat(gatewayAdmin.listTopics().names().get())
-                .describedAs("client must see virtual topics only")
+                .describedAs("client must see the virtual topics")
                 .contains("foo", "bar", "events");
     }
 

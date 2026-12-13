@@ -61,9 +61,6 @@ public record ListTopicsView(List<VirtualTopicView> virtualTopics, List<Physical
                           "avro",
                           "raw"
                         ]
-                      },
-                      "exposesPhysicalTopic": {
-                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -71,8 +68,7 @@ public record ListTopicsView(List<VirtualTopicView> virtualTopics, List<Physical
                       "physicalTopic",
                       "partitions",
                       "replicationFactor",
-                      "valueFormat",
-                      "exposesPhysicalTopic"
+                      "valueFormat"
                     ],
                     "additionalProperties": false
                   }
@@ -117,7 +113,6 @@ public record ListTopicsView(List<VirtualTopicView> virtualTopics, List<Physical
     /// @param replicationFactor    the physical topic's replica count per partition, `0` when unknown
     /// @param filter               the consume filter; absent when every record is served
     /// @param valueFormat          how record values are encoded: `json`, `avro`, or `raw` when not decoded
-    /// @param exposesPhysicalTopic whether the physical topic is also served under its own name
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record VirtualTopicView(
             String name,
@@ -125,8 +120,7 @@ public record ListTopicsView(List<VirtualTopicView> virtualTopics, List<Physical
             int partitions,
             int replicationFactor,
             @Nullable FilterView filter,
-            String valueFormat,
-            boolean exposesPhysicalTopic
+            String valueFormat
     ) {
     }
 
@@ -156,8 +150,7 @@ public record ListTopicsView(List<VirtualTopicView> virtualTopics, List<Physical
                                 topicService.partitionCount(entry.physicalTopic()),
                                 topicService.replicationFactor(entry.physicalTopic()),
                                 VirtualTopicViews.filter(entry.filter()),
-                                VirtualTopicViews.valueFormat(entry.valueFormat()),
-                                entry.exposePhysicalTopic()))
+                                VirtualTopicViews.valueFormat(entry.valueFormat())))
                         .toList()
                 : List.<VirtualTopicView>of();
         var physicalTopics = includePhysical

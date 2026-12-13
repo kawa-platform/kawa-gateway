@@ -131,34 +131,14 @@ class DynamicConfigSnapshotTest {
     }
 
     @Test
-    void hidesThePhysicalTopicNameByDefault() {
-        // when
-        DynamicConfig config = read("""
-                {"virtualTopics": {"orders": "orders-v2", "customers": {"topic": "crm.customers"}}}
-                """);
-
-        // then
-        assertThat(config.virtualTopics().get("orders").exposePhysicalTopic()).isFalse();
-        assertThat(config.virtualTopics().get("customers").exposePhysicalTopic()).isFalse();
-    }
-
-    @Test
-    void readsExposePhysicalTopicOptIn() {
+    void ignoresTheRemovedExposePhysicalTopicField() {
         // when
         DynamicConfig config = read("""
                 {"virtualTopics": {"legacy": {"topic": "legacy-v1", "exposePhysicalTopic": true}}}
                 """);
 
         // then
-        assertThat(config.virtualTopics().get("legacy").exposePhysicalTopic()).isTrue();
-    }
-
-    @Test
-    void rejectsNonBooleanExposePhysicalTopic() {
-        assertThatThrownBy(() -> read("""
-                {"virtualTopics": {"customers": {"topic": "crm.customers", "exposePhysicalTopic": "yes"}}}
-                """))
-                .hasMessageContaining("exposePhysicalTopic");
+        assertThat(config.virtualTopics()).containsEntry("legacy", new VirtualTopicConfig("legacy-v1"));
     }
 
     @Test

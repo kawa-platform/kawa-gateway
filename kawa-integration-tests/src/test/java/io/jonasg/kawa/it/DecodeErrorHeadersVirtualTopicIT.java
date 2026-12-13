@@ -44,12 +44,12 @@ class DecodeErrorHeadersVirtualTopicIT extends GatewayTestSupport {
     @Override
     protected Map<String, VirtualTopicConfig> filteredVirtualTopics() {
         return Map.of(
-                "paid", new VirtualTopicConfig("orders-paid", new CelFilterConfig("value.status == 'PAID'"), false, INCLUDE),
-                "paid-quiet", new VirtualTopicConfig("orders-paid-quiet", new CelFilterConfig("value.status == 'PAID'", false), false, INCLUDE),
-                "renamed", new VirtualTopicConfig("orders-renamed", null, false, INCLUDE, List.of(
+                "paid", new VirtualTopicConfig("orders-paid", new CelFilterConfig("value.status == 'PAID'"), INCLUDE),
+                "paid-quiet", new VirtualTopicConfig("orders-paid-quiet", new CelFilterConfig("value.status == 'PAID'", false), INCLUDE),
+                "renamed", new VirtualTopicConfig("orders-renamed", null, INCLUDE, List.of(
                         new RenameFieldTransformationConfig("status", "state"),
                         new RenameFieldTransformationConfig("lines.sku", "sku")), null),
-                "renamed-quiet", new VirtualTopicConfig("orders-renamed-quiet", null, false, INCLUDE, List.of(
+                "renamed-quiet", new VirtualTopicConfig("orders-renamed-quiet", null, INCLUDE, List.of(
                         new RenameFieldTransformationConfig("status", "state"),
                         new RenameFieldTransformationConfig("lines.sku", "sku", false)), null));
     }

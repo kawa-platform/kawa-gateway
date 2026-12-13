@@ -144,7 +144,7 @@ class DynamicConfigTest {
 
     private static DynamicConfig managedEntries(ManagedBy managedBy) {
         var config = DynamicConfig.empty()
-                .upsertVirtualTopic("orders", new VirtualTopicConfig("orders-v2", null, false, null, managedBy));
+                .upsertVirtualTopic("orders", new VirtualTopicConfig("orders-v2", null, null, managedBy));
         return config
                 .updateRbac(config.rbac()
                         .upsertRole("reader", new RoleConfig(List.of(), managedBy))

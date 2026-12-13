@@ -34,7 +34,6 @@ final class GetTopicsHandler implements Router.Handler {
                     topicService.replicationFactor(entry.physicalTopic()),
                     toFilterView(entry.filter()),
                     entry.physicalTopic(),
-                    entry.exposePhysicalTopic(),
                     entry.valueFormat(),
                     entry.transformations(),
                     entry.managedBy()));
@@ -45,7 +44,6 @@ final class GetTopicsHandler implements Router.Handler {
                     tm.name(),
                     topicService.partitionCount(tm.name()),
                     topicService.replicationFactor(tm.name()),
-                    null,
                     null,
                     null,
                     null,

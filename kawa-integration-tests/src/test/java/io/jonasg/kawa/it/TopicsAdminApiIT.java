@@ -140,17 +140,16 @@ class TopicsAdminApiIT extends AdminHTTPTestSupport {
                                             "type": "headerEquals",
                                             "header": "region",
                                             "value": "eu"
-                                          },
-                                          "exposePhysicalTopic": true
+                                          }
                                         }
                                         """))
                         .build());
 
         // then - the resulting configuration is returned and applied to the gateway
         assertThat(updateResp.statusCode()).isEqualTo(200);
-        assertThat(updateResp.body()).contains(
-                "\"topic\":\"audit-v2\"",
-                "\"exposePhysicalTopic\":true");
+        assertThat(updateResp.body())
+                .contains("\"topic\":\"audit-v2\"")
+                .doesNotContain("exposePhysicalTopic");
         HttpResponse<String> list = httpExec(reqBuilder("/topics").GET().build());
         assertThat(list.body()).contains("\"type\":\"virtual\"", "\"name\":\"eu-audit\"");
         assertThat(list.body()).doesNotContain("\"name\":\"audit\"");

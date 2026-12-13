@@ -1755,10 +1755,6 @@ components:
           type: string
           nullable: true
           description: The broker-side topic name, only present when type is virtual.
-        exposePhysicalTopic:
-          type: boolean
-          nullable: true
-          description: Virtual topics only; true when the physical topic is also served directly, null for physical topics.
         valueFormat:
           allOf:
             - $ref: '#/components/schemas/PayloadFormat'
@@ -1825,9 +1821,6 @@ components:
           allOf:
             - $ref: '#/components/schemas/VirtualTopicFilter'
           description: Virtual topics only; optional consume filter.
-        exposePhysicalTopic:
-          type: boolean
-          description: Virtual topics only; whether the physical topic is also served directly.
         valueFormat:
           allOf:
             - $ref: '#/components/schemas/PayloadFormat'
@@ -1839,12 +1832,11 @@ components:
           description: |
             Virtual topics only; optional value transformation steps, applied in order to each record value on fetch,
             after the `filter`. Omitted or null means none (a PUT replaces the whole virtual topic). Requires
-            `valueFormat`. With `exposePhysicalTopic`, the physical topic fetched by its own name is served as stored.
+            `valueFormat`.
     VirtualTopicConfigView:
       type: object
       required:
         - topic
-        - exposePhysicalTopic
         - transformations
       properties:
         topic:
@@ -1854,8 +1846,6 @@ components:
           allOf:
             - $ref: '#/components/schemas/VirtualTopicFilter'
           nullable: true
-        exposePhysicalTopic:
-          type: boolean
         valueFormat:
           allOf:
             - $ref: '#/components/schemas/PayloadFormat'
@@ -1884,9 +1874,6 @@ components:
             - $ref: '#/components/schemas/VirtualTopicFilter'
           nullable: true
           description: Optional filter; omitted keeps the current filter, null removes it.
-        exposePhysicalTopic:
-          type: boolean
-          description: Optional physical-topic exposure setting.
         valueFormat:
           allOf:
             - $ref: '#/components/schemas/PayloadFormat'

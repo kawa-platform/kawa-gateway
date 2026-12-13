@@ -109,7 +109,6 @@ public final class TopicService implements AutoCloseable {
                     name,
                     entry.getValue(),
                     virtualTopicManager.filterFor(name).orElse(null),
-                    virtualTopicManager.exposesPhysicalTopic(name),
                     virtualTopicManager.valueFormatFor(name).orElse(null),
                     configured.containsKey(name) ? configured.get(name).transformations() : List.of(),
                     managedBy(configured.get(name))));
@@ -183,7 +182,6 @@ public final class TopicService implements AutoCloseable {
         var value = virtualTopic(
                 request.topic(),
                 request.filter(),
-                request.exposePhysicalTopic() != null && request.exposePhysicalTopic(),
                 request.valueFormat(),
                 request.transformations() == null ? List.of() : TopicTransformations.parse(request.transformations()),
                 Ownership.stamp(caller));
@@ -221,7 +219,6 @@ public final class TopicService implements AutoCloseable {
         var updated = virtualTopic(
                 topic,
                 patch.filterOr(current.filter()),
-                patch.exposePhysicalTopic() == null ? current.exposePhysicalTopic() : patch.exposePhysicalTopic(),
                 patch.valueFormatOr(current.valueFormat()),
                 patch.transformations() == null ? current.transformations() : TopicTransformations.parse(patch.transformations()),
                 Ownership.stamp(caller));
@@ -240,12 +237,11 @@ public final class TopicService implements AutoCloseable {
     private VirtualTopicConfig virtualTopic(
             String topic,
             @Nullable VirtualTopicFilterConfig filter,
-            boolean exposePhysicalTopic,
             @Nullable PayloadFormatConfig valueFormat,
             List<TransformationConfig> transformations,
             @Nullable ManagedBy managedBy
     ) {
-        var config = new VirtualTopicConfig(topic, filter, exposePhysicalTopic, valueFormat, transformations, managedBy);
+        var config = new VirtualTopicConfig(topic, filter, valueFormat, transformations, managedBy);
         ValueMappings.compile(transformations);
         if (schemaRegistries.avroSchemasFor(topic) == null) {
             if (valueFormat instanceof AvroFormatConfig) {
@@ -477,14 +473,12 @@ public final class TopicService implements AutoCloseable {
         /// @param name                the virtual topic's name
         /// @param physicalTopic       the broker topic it maps to
         /// @param filter              the consume filter, or `null` when every record is served
-        /// @param exposePhysicalTopic whether the physical topic is also served under its own name
         /// @param valueFormat         how record values are encoded, or `null` when they are not decoded
         /// @param transformations     the value transformation steps, empty when there are none
         public record VirtualTopicEntry(
                 String name,
                 String physicalTopic,
                 @Nullable VirtualTopicFilterConfig filter,
-                boolean exposePhysicalTopic,
                 @Nullable PayloadFormatConfig valueFormat,
                 List<TransformationConfig> transformations,
                 @Nullable ManagedBy managedBy

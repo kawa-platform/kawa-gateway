@@ -71,7 +71,7 @@ class AvroVirtualTopicIT extends GatewayTestSupport {
     @Override
     protected Map<String, VirtualTopicConfig> filteredVirtualTopics() {
         return Map.of("paid-orders", new VirtualTopicConfig("orders-avro",
-                new CelFilterConfig("value.status == \"PAID\" && value.amount > 100"), false, new AvroFormatConfig()));
+                new CelFilterConfig("value.status == \"PAID\" && value.amount > 100"), new AvroFormatConfig()));
     }
 
     @Override

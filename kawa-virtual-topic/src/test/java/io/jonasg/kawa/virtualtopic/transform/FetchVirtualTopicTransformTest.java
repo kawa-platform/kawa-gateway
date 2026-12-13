@@ -73,7 +73,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void failsOnlyThePartitionWhoseRecordsCannotBeTransformedDuringAnOutage() {
         // given a transformed Avro topic under the skip policy
-        var transform = transform(new VirtualTopicConfig("orders.raw", null, false, new AvroFormatConfig(DecodeErrorPolicy.SKIP),
+        var transform = transform(new VirtualTopicConfig("orders.raw", null, new AvroFormatConfig(DecodeErrorPolicy.SKIP),
                 List.of(new ConvertTransformationConfig(new JsonFormatConfig())), null));
         FetchResponseData response = fetch(transform);
 
@@ -92,7 +92,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void failsOnlyThePartitionWhoseRecordsCannotBeFilteredDuringAnOutage() {
         // given a filtered Avro topic under the skip policy
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value == \"o-2\""), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value == \"o-2\""),
                 new AvroFormatConfig(DecodeErrorPolicy.SKIP), List.of(), null));
         FetchResponseData response = fetch(transform);
 
@@ -155,7 +155,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void answersCorruptMessageForAPartitionWhoseFirstRecordCannotBeFilteredUnderFailPolicy() {
         // given a filtered JSON topic under the fail policy, partition 0 starting with a value that is not JSON
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"),
                 new JsonFormatConfig(DecodeErrorPolicy.FAIL), List.of(), null));
         FetchResponseData response = fetch(transform,
                 MemoryRecords.withRecords(Compression.NONE, json("not json")),
@@ -176,7 +176,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void deliversTheFilteredRecordsBeforeARecordThatCannotBeFilteredTransformedUnderFailPolicy() {
         // given a filtered and transformed JSON topic under the fail policy, partition 0 holding a value that is not JSON at offset 2
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 1"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 1"),
                 new JsonFormatConfig(DecodeErrorPolicy.FAIL), List.of(new RenameFieldTransformationConfig("a", "b")), null));
         FetchResponseData response = fetch(transform,
                 MemoryRecords.withRecords(Compression.NONE, json("{\"a\":1}"), json("{\"a\":2}"), json("not json"), json("{\"a\":4}")),
@@ -198,7 +198,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void answersUnknownServerErrorForAPartitionWhoseFilterCannotBeEvaluated() {
         // given a filter that fails to evaluate on partition 0's valid record, under the skip policy
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("int(value.n) == 1"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("int(value.n) == 1"),
                 new JsonFormatConfig(DecodeErrorPolicy.SKIP), List.of(), null));
         FetchResponseData response = fetch(transform,
                 MemoryRecords.withRecords(Compression.NONE, json("{\"n\":\"not a number\"}")),
@@ -230,7 +230,7 @@ class FetchVirtualTopicTransformTest {
     void answersUnknownServerErrorForTheTopicWhoseFilterDoesNotCompileWhileOtherTopicsAreServed() {
         // given a configuration in which `orders` has a filter that does not compile, next to the plain topic `payments`
         var virtualTopics = new VirtualTopicManager(Map.of(
-                "orders", new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a >"), false, new JsonFormatConfig()),
+                "orders", new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a >"), new JsonFormatConfig()),
                 "payments", renamingTopic(DecodeErrorPolicy.SKIP)));
         var transform = new FetchVirtualTopicTransform(virtualTopics, new FetchSessionRegistry());
         FetchResponseData response = fetch(transform,
@@ -291,7 +291,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void answersCorruptMessageWhenTheConsumerFetchesAtARecordThatCannotBeFilteredInTheMiddleOfABatch() {
         // given a filtered topic under the fail policy whose batch at offsets 1-7 holds a bad record at 5
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"),
                 new JsonFormatConfig(DecodeErrorPolicy.FAIL), List.of(), null));
 
         // when the consumer fetches at offset 5, and the broker answers with the whole batch again
@@ -412,7 +412,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void keepsTheKeysTimestampsAndHeadersOfTheRecordsTheFilterKeeps() {
         // given a header-filtered and transformed JSON topic
-        var transform = transform(new VirtualTopicConfig("orders.raw", new HeaderEqualsFilterConfig("tenant", "acme"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new HeaderEqualsFilterConfig("tenant", "acme"),
                 new JsonFormatConfig(), List.of(new RenameFieldTransformationConfig("a", "b")), null));
         Header[] acme = {new RecordHeader("tenant", bytes("acme"))};
         Header[] other = {new RecordHeader("tenant", bytes("other"))};
@@ -501,7 +501,7 @@ class FetchVirtualTopicTransformTest {
     void decodesEachAvroValueOnceWhenItIsBothFilteredAndTransformed() {
         // given an Avro topic with a CEL value filter and a conversion to JSON, over three records of which the filter keeps two
         var decodes = new AtomicInteger();
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value != \"o-2\""), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value != \"o-2\""),
                 new AvroFormatConfig(DecodeErrorPolicy.SKIP), List.of(new ConvertTransformationConfig(new JsonFormatConfig())), null),
                 countingRegistries(decodes));
         FetchResponseData response = fetch(transform, MemoryRecords.withRecords(Compression.NONE,
@@ -523,7 +523,7 @@ class FetchVirtualTopicTransformTest {
     void doesNotDecodeTheValuesOfRecordsAHeaderFilterDrops() {
         // given an Avro topic with a header filter and a conversion to JSON, over three records of which the filter keeps one
         var decodes = new AtomicInteger();
-        var transform = transform(new VirtualTopicConfig("orders.raw", new HeaderEqualsFilterConfig("tenant", "acme"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new HeaderEqualsFilterConfig("tenant", "acme"),
                 new AvroFormatConfig(DecodeErrorPolicy.SKIP), List.of(new ConvertTransformationConfig(new JsonFormatConfig())), null),
                 countingRegistries(decodes));
         FetchResponseData response = fetch(transform, MemoryRecords.withRecords(Compression.NONE,
@@ -662,7 +662,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void skipsAKeptRecordWhoseTransformedValueCannotBeEncoded() {
         // given a filtered topic converting to Avro on a cluster without a schema registry, under the skip policy
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 1"), false, new JsonFormatConfig(),
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 1"), new JsonFormatConfig(),
                 List.of(new ConvertTransformationConfig(new AvroFormatConfig(DecodeErrorPolicy.SKIP, "orders-value", null))), null),
                 SchemaRegistries.NONE);
         FetchResponseData response = fetch(transform, MemoryRecords.withRecords(Compression.NONE, json("{\"a\":1}"), json("{\"a\":2}")));
@@ -712,7 +712,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void stopsAtAnEarlierRecordThatCannotBeTransformedRatherThanFailingOnALaterFilterOutage() {
         // given an Avro topic under the fail policy whose mapping fails at offset 1 and whose record at offset 3 has a schema the registry cannot serve
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value != \"x\""), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value != \"x\""),
                 new AvroFormatConfig(DecodeErrorPolicy.FAIL),
                 List.of(new CelTransformationConfig("{\"n\": int(value)}"), new ConvertTransformationConfig(new JsonFormatConfig())), null));
         FetchResponseData response = fetch(transform, MemoryRecords.withRecords(Compression.NONE,
@@ -730,7 +730,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void stopsAtAnEarlierRecordThatCannotBeTransformedRatherThanFailingOnALaterFilterEvaluationError() {
         // given a filtered topic under the fail policy whose mapping fails at offset 1 and whose filter cannot be evaluated at offset 2
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("int(value.n) > 0"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("int(value.n) > 0"),
                 new JsonFormatConfig(DecodeErrorPolicy.FAIL), List.of(new CelTransformationConfig("{\"id\": value.order.id}")), null));
         FetchResponseData response = fetch(transform, MemoryRecords.withRecords(Compression.NONE,
                 json("{\"n\":\"1\",\"order\":{\"id\":\"o-1\"}}"), json("{\"n\":\"1\",\"order\":5}"),
@@ -747,7 +747,7 @@ class FetchVirtualTopicTransformTest {
     @EnumSource(DecodeErrorPolicy.class)
     void failsOnlyTheFilteredAndTransformedPartitionWhoseRecordsCannotBeFilteredDuringAnOutageWhateverThePolicy(DecodeErrorPolicy policy) {
         // given a filtered and transformed Avro topic
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value == \"o-2\""), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value == \"o-2\""),
                 new AvroFormatConfig(policy), List.of(new ConvertTransformationConfig(new JsonFormatConfig())), null));
         FetchResponseData response = fetch(transform);
 
@@ -766,7 +766,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void answersUnknownServerErrorForAFilteredAndTransformedPartitionWhoseValuesCannotBeEncodedDuringAnOutage() {
         // given a filtered topic converting to Avro while the registry is down, under the fail policy
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"),
                 new JsonFormatConfig(DecodeErrorPolicy.FAIL),
                 List.of(new ConvertTransformationConfig(new AvroFormatConfig(DecodeErrorPolicy.FAIL, "orders-value", null))), null),
                 SchemaRegistries.of(null, (subject, version) -> {
@@ -792,7 +792,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void answersUnknownServerErrorForAFilteredAndTransformedPartitionWhoseFilterCannotBeEvaluated() {
         // given a filtered and transformed topic whose filter fails to evaluate on partition 0's valid record, under the fail policy
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("int(value.n) == 1"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("int(value.n) == 1"),
                 new JsonFormatConfig(DecodeErrorPolicy.FAIL), List.of(new RenameFieldTransformationConfig("n", "m")), null));
         FetchResponseData response = fetch(transform,
                 MemoryRecords.withRecords(Compression.NONE, json("{\"n\":\"not a number\"}"), json("{\"n\":\"1\"}")),
@@ -835,7 +835,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void deliversAnAbortMarkerOnACelFilteredTopicUnderSkipPolicy() {
         // given a CEL value-filtered JSON topic under the skip policy, and a transaction followed by its abort marker
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"),
                 new JsonFormatConfig(DecodeErrorPolicy.SKIP), List.of(), null));
         FetchResponseData response = fetch(transform, concat(
                 MemoryRecords.withTransactionalRecords(0L, Compression.NONE, 77L, (short) 3, 0, 5, json("{\"a\":1}")),
@@ -851,7 +851,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void deliversTheRecordsAfterACommitMarkerOnACelFilteredTopicUnderFailPolicy() {
         // given a CEL value-filtered JSON topic under the fail policy, and a commit marker at offset 1 between two records
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"),
                 new JsonFormatConfig(DecodeErrorPolicy.FAIL), List.of(), null));
         FetchResponseData response = fetch(transform, concat(
                 MemoryRecords.withTransactionalRecords(0L, Compression.NONE, 77L, (short) 3, 0, 5, json("{\"a\":1}")),
@@ -892,7 +892,7 @@ class FetchVirtualTopicTransformTest {
     @Test
     void leavesOutALegacyBatchTheFilterDropsEntirelyAndDeliversTheRestOfThePartition() {
         // given a filtered JSON topic, a magic v1 batch at offset 0 the filter drops, and a batch at offset 1 it keeps
-        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 1"), false,
+        var transform = transform(new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 1"),
                 new JsonFormatConfig(), List.of(), null));
         FetchResponseData response = fetch(transform, concat(
                 MemoryRecords.withRecords(RecordBatch.MAGIC_VALUE_V1, 0L, Compression.NONE, TimestampType.CREATE_TIME, json("{\"a\":1}")),
@@ -1050,7 +1050,7 @@ class FetchVirtualTopicTransformTest {
     }
 
     private static VirtualTopicConfig renamingTopic(DecodeErrorPolicy policy) {
-        return new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(policy),
+        return new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(policy),
                 List.of(new RenameFieldTransformationConfig("a", "b")), null);
     }
 
@@ -1143,14 +1143,14 @@ class FetchVirtualTopicTransformTest {
 
     /// A JSON topic keeping the records whose `a` is above 1, with `a` renamed to `b`.
     private static VirtualTopicConfig filteredRenamingTopic(DecodeErrorPolicy policy) {
-        return new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 1"), false, new JsonFormatConfig(policy),
+        return new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 1"), new JsonFormatConfig(policy),
                 List.of(new RenameFieldTransformationConfig("a", "b")), null);
     }
 
     /// A JSON topic keeping the records whose `a` is above 0, mapped to `{"id": value.order.id}` - which fails on a
     /// record whose `order` is not an object.
     private static VirtualTopicConfig filteredMappingTopic(DecodeErrorPolicy policy) {
-        return new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"), false, new JsonFormatConfig(policy),
+        return new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a > 0"), new JsonFormatConfig(policy),
                 List.of(new CelTransformationConfig("{\"id\": value.order.id}")), null);
     }
 

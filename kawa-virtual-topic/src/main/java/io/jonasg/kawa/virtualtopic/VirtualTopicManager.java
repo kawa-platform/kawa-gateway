@@ -105,7 +105,7 @@ public final class VirtualTopicManager {
                 : VirtualTopicRecordTransformer.of(config.valueFormat(), mapping,
                         HeaderMappings.compile(config.transformations()), outputFormat, avroSchemas,
                         schemaRegistries.avroSubjectsFor(config.topic()), config.transformations());
-        return new VirtualTopic(name, config.topic(), config.filter(), config.exposePhysicalTopic(),
+        return new VirtualTopic(name, config.topic(), config.filter(),
                 config.valueFormat(), mapping, outputFormat, recordFilter, transformer);
     }
 
@@ -180,13 +180,6 @@ public final class VirtualTopicManager {
         return virtualTopic(virtual).map(VirtualTopic::valueFormat);
     }
 
-    /// Whether the virtual topic `virtual` also lists its physical topic under the physical name in Metadata
-    /// responses. `false` (physical renamed to virtual in place) for virtual topics that don't opt in and for
-    /// names that are not virtual topics.
-    public boolean exposesPhysicalTopic(String virtual) {
-        return virtualTopic(virtual).map(VirtualTopic::exposePhysicalTopic).orElse(false);
-    }
-
     /// The virtual topic named `virtual`, or [Optional#empty] if no virtual topic has that name.
     /// A map lookup, unlike [#findByName], so it suits the hot path.
     public Optional<VirtualTopic> virtualTopic(String virtual) {
@@ -202,7 +195,6 @@ public final class VirtualTopicManager {
             String name,
             String physical,
             VirtualTopicFilterConfig filter,
-            boolean exposePhysicalTopic,
             PayloadFormatConfig valueFormat,
             ValueMapping mapping,
             @Nullable PayloadFormatConfig outputFormat,

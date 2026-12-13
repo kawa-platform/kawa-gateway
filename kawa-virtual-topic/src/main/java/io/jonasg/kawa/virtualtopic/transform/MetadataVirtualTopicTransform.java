@@ -38,6 +38,9 @@ public final class MetadataVirtualTopicTransform
             requested.add(topic.name());
             topic.setName(virtualTopics.toPhysical(topic.name()));
         }
+        // The physical topic and a virtual topic on it (or two of its virtual topics) are one broker topic.
+        Set<String> forwarded = new HashSet<>();
+        data.topics().removeIf(topic -> !forwarded.add(topic.name()));
         VirtualTopicState.from(context).requestedTopics(requested);
     }
 
@@ -46,36 +49,30 @@ public final class MetadataVirtualTopicTransform
             GatewayContext context,
             MetadataResponseData data
     ) {
-        // A physical topic is listed once per virtual topic the principal may see (and the request named),
-        // and under its own name only with exposePhysicalTopic. Iterate a copy, since this adds to data.topics().
+        // Each entry is answered under exactly the names the client asked for (all of them when it asked for
+        // every topic), minus the ones authorization hid. Iterate a copy, since this adds to data.topics().
         VirtualTopicState state = VirtualTopicState.from(context);
         for (MetadataResponseData.MetadataResponseTopic topic : new ArrayList<>(data.topics())) {
-            if (!virtualTopics.hasVirtualTopic(topic.name())) {
+            // Entries the gateway answered itself (see VirtualTopicState#keepName) keep the name the client used.
+            if (state.keepsName(topic) || !virtualTopics.hasVirtualTopic(topic.name())) {
                 continue;
             }
-            List<String> visible = virtualTopics.toVirtual(topic.name()).stream()
-                    .filter(virtual -> !state.isHidden(virtual))
-                    .toList();
-            if (visible.isEmpty()) {
-                // Authorization removes an entry whose virtual topics are all hidden; never list it under none.
+            List<String> names = new ArrayList<>();
+            names.add(topic.name());
+            names.addAll(virtualTopics.toVirtual(topic.name()));
+            names.removeIf(name -> state.isHidden(name) || !state.wasRequested(name));
+            if (names.isEmpty()) {
                 data.topics().remove(topic);
                 continue;
             }
-            List<String> requested = visible.stream().filter(state::wasRequested).toList();
-            // A request naming only the physical topic named none of its virtual topics: answer it under all of them.
-            List<String> virtuals = requested.isEmpty() ? visible : requested;
-            boolean exposed = virtuals.stream().anyMatch(virtualTopics::exposesPhysicalTopic);
-            List<String> added = exposed ? virtuals : virtuals.subList(1, virtuals.size());
-            for (String name : added) {
+            for (String name : names.subList(1, names.size())) {
                 data.topics().add(new MetadataResponseData.MetadataResponseTopic()
                         .setName(name)
                         .setTopicId(topic.topicId())
                         .setIsInternal(topic.isInternal())
                         .setPartitions(topic.partitions()));
             }
-            if (!exposed) {
-                topic.setName(virtuals.getFirst());
-            }
+            topic.setName(names.getFirst());
         }
     }
 }

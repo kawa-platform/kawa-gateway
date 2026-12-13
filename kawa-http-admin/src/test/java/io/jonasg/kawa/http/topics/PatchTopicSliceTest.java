@@ -29,7 +29,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
         // given
         var filter = new HeaderEqualsFilterConfig("region", "eu");
         var steps = List.<TransformationConfig>of(new DropFieldsTransformationConfig(List.of("secret")));
-        var current = new VirtualTopicConfig("orders", filter, false, new JsonFormatConfig(), steps, null);
+        var current = new VirtualTopicConfig("orders", filter, new JsonFormatConfig(), steps, null);
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public", current));
         startServer();
 
@@ -50,7 +50,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
     void renameKeepsFilterAndValueFormat() throws Exception {
         // given
         var filter = new HeaderEqualsFilterConfig("region", "eu");
-        var current = new VirtualTopicConfig("orders", filter, false, new JsonFormatConfig(), List.of(), null);
+        var current = new VirtualTopicConfig("orders", filter, new JsonFormatConfig(), List.of(), null);
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public", current));
         startServer();
 
@@ -83,8 +83,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
                             "type": "headerEquals",
                             "header": "region",
                             "value": "eu"
-                          },
-                          "exposePhysicalTopic": false
+                          }
                         }
                         """);
 
@@ -92,7 +91,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(repository.getActiveConfig().virtualTopics())
                 .containsEntry("orders", new VirtualTopicConfig("orders-v2",
-                        new HeaderEqualsFilterConfig("region", "eu"), false));
+                        new HeaderEqualsFilterConfig("region", "eu")));
         assertThatJson(response.body()).isEqualTo("""
                 {
                   "topic": "orders-v2",
@@ -101,7 +100,6 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
                     "header": "region",
                     "value": "eu"
                   },
-                  "exposePhysicalTopic": false,
                   "valueFormat": null,
                   "transformations": [],
                   "managedBy": null
@@ -112,7 +110,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
     @Test
     void preservesOmittedVirtualTopicFieldsWhenPatching() throws Exception {
         // given
-        var current = new VirtualTopicConfig("orders-v1", null, true);
+        var current = new VirtualTopicConfig("orders-v1", null);
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
                 .upsertVirtualTopic("orders", current));
         startServer();
@@ -123,7 +121,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
         // then
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(repository.getActiveConfig().virtualTopics())
-                .containsEntry("orders", new VirtualTopicConfig("orders-v2", null, true));
+                .containsEntry("orders", new VirtualTopicConfig("orders-v2", null));
     }
 
     @Test
@@ -131,7 +129,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
         // given
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
                 .upsertVirtualTopic("orders", new VirtualTopicConfig("orders-v1",
-                        new HeaderEqualsFilterConfig("region", "eu"), true)));
+                        new HeaderEqualsFilterConfig("region", "eu"))));
         startServer();
 
         // when
@@ -140,7 +138,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
         // then
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(repository.getActiveConfig().virtualTopics())
-                .containsEntry("orders", new VirtualTopicConfig("orders-v1", null, true));
+                .containsEntry("orders", new VirtualTopicConfig("orders-v1", null));
     }
 
     @Test
@@ -148,23 +146,23 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
         // given
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
                 .upsertVirtualTopic("orders", new VirtualTopicConfig("orders-v1",
-                        new HeaderEqualsFilterConfig("region", "eu"), true)));
+                        new HeaderEqualsFilterConfig("region", "eu"))));
         startServer();
 
         // when
-        var response = send("PATCH", "/topics/orders", "{\"exposePhysicalTopic\":false}");
+        var response = send("PATCH", "/topics/orders", "{\"topic\":\"orders-v2\"}");
 
         // then
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(repository.getActiveConfig().virtualTopics())
-                .containsEntry("orders", new VirtualTopicConfig("orders-v1",
-                        new HeaderEqualsFilterConfig("region", "eu"), false));
+                .containsEntry("orders", new VirtualTopicConfig("orders-v2",
+                        new HeaderEqualsFilterConfig("region", "eu")));
     }
 
     @Test
     void renamesVirtualTopicWithoutCreatingAnotherEntry() throws Exception {
         // given
-        var current = new VirtualTopicConfig("orders-v1", null, true);
+        var current = new VirtualTopicConfig("orders-v1", null);
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
                 .upsertVirtualTopic("orders", current));
         startServer();
@@ -256,7 +254,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
 
         // then
         assertThat(patchResp.statusCode()).isEqualTo(200);
-        assertThat(patchResp).containsExactlyTopLevelPropertyNames("topic", "filter", "exposePhysicalTopic", "valueFormat", "transformations", "managedBy");
+        assertThat(patchResp).containsExactlyTopLevelPropertyNames("topic", "filter", "valueFormat", "transformations", "managedBy");
     }
 
     @Test
@@ -264,12 +262,12 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
         // given
         var steps = List.<TransformationConfig>of(new DropFieldsTransformationConfig(List.of("secret")));
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public",
-                new VirtualTopicConfig("orders", null, false, new JsonFormatConfig(), steps, null)));
+                new VirtualTopicConfig("orders", null, new JsonFormatConfig(), steps, null)));
         startServer();
 
         // when
         var keepResp = send("PATCH", "/topics/orders.public", """
-                {"exposePhysicalTopic": true, "valueFormat": {"type": "json"}}
+                {"valueFormat": {"type": "json"}}
                 """);
         var kept = repository.getActiveConfig().virtualTopics().get("orders.public").transformations();
         var replaceResp = send("PATCH", "/topics/orders.public", """
@@ -299,7 +297,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
     void patchesHeaderStepsOntoAnAvroTopicWithoutASubject() throws Exception {
         // given
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public",
-                new VirtualTopicConfig("orders", null, false, new AvroFormatConfig(), List.of(), null)));
+                new VirtualTopicConfig("orders", null, new AvroFormatConfig(), List.of(), null)));
         startServer();
 
         // when
@@ -324,7 +322,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
     void patchesHeaderStepsOntoAnXmlTopicWithoutARoot() throws Exception {
         // given
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public",
-                new VirtualTopicConfig("orders", null, false, new XmlFormatConfig(), List.of(), null)));
+                new VirtualTopicConfig("orders", null, new XmlFormatConfig(), List.of(), null)));
         startServer();
 
         // when
@@ -349,7 +347,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
     void refusesAPatchThatDropsTheValueFormatTheStepsNeed() throws Exception {
         // given
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public",
-                new VirtualTopicConfig("orders", null, false, new JsonFormatConfig(),
+                new VirtualTopicConfig("orders", null, new JsonFormatConfig(),
                         List.of(new DropFieldsTransformationConfig(List.of("secret"))), null)));
         startServer();
 
@@ -368,7 +366,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
     @Test
     void refusesAPatchedStepWithAnUnknownKeyWithoutChangingTheSteps() throws Exception {
         // given
-        var current = new VirtualTopicConfig("orders", null, false, new JsonFormatConfig(),
+        var current = new VirtualTopicConfig("orders", null, new JsonFormatConfig(),
                 List.of(new DropFieldsTransformationConfig(List.of("secret"))), null);
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public", current));
         startServer();
@@ -392,7 +390,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
     void refusesAPatchedConvertThatIsNotTheLastStepNamingIt() throws Exception {
         // given
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public",
-                new VirtualTopicConfig("orders", null, false, new JsonFormatConfig(), List.of(), null)));
+                new VirtualTopicConfig("orders", null, new JsonFormatConfig(), List.of(), null)));
         startServer();
 
         // when
@@ -416,7 +414,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
         // given a JSON virtual topic on a cluster without a schema registry
         schemaRegistries = SchemaRegistries.NONE;
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public",
-                new VirtualTopicConfig("orders", null, false, new JsonFormatConfig(),
+                new VirtualTopicConfig("orders", null, new JsonFormatConfig(),
                         List.of(new DropFieldsTransformationConfig(List.of("secret"))), null)));
         startServer();
 
@@ -435,7 +433,7 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
     @Test
     void rejectsAnInvalidFilterWithoutChangingExistingConfiguration() throws Exception {
         // given
-        var current = new VirtualTopicConfig("orders", new HeaderEqualsFilterConfig("region", "eu"), true);
+        var current = new VirtualTopicConfig("orders", new HeaderEqualsFilterConfig("region", "eu"));
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty().upsertVirtualTopic("orders.public", current));
         startServer();
 
@@ -452,5 +450,22 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
         assertThat(repository.getActiveConfig().virtualTopics())
                 .withFailMessage(() -> "An invalid filter changed the stored virtual topic")
                 .containsEntry("orders.public", current);
+    }
+
+    @Test
+    void refusesPatchDeclaringExposePhysicalTopic() throws Exception {
+        // given
+        repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
+                .upsertVirtualTopic("orders", new VirtualTopicConfig("orders-v1")));
+        startServer();
+
+        // when
+        var response = send("PATCH", "/topics/orders", "{\"exposePhysicalTopic\":true}");
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("exposePhysicalTopic");
+        assertThat(repository.getActiveConfig().virtualTopics())
+                .containsEntry("orders", new VirtualTopicConfig("orders-v1"));
     }
 }

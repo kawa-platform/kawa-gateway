@@ -239,6 +239,25 @@ class ConfigTopicConsumerTest {
                 .containsEntry("orders", new VirtualTopicConfig("orders-v2"));
     }
 
+    @Test
+    void loadsStoredVirtualTopicIgnoringTheRemovedExposePhysicalTopicField() {
+        // given
+        List<DynamicConfig> received = new ArrayList<>();
+        ConfigTopicConsumer consumer = new ConfigTopicConsumer(
+                "localhost:9092", TOPIC, received::add);
+
+        // when
+        consumer.handle(record(
+                "{\"virtualTopics\":{\"orders\":{\"topic\":\"orders-v2\",\"exposePhysicalTopic\":true},"
+                + "\"customers\":{\"topic\":\"crm.customers\",\"exposePhysicalTopic\":\"yes\"}}}"));
+
+        // then
+        assertThat(received).hasSize(1);
+        assertThat(received.getFirst().virtualTopics())
+                .containsEntry("orders", new VirtualTopicConfig("orders-v2"))
+                .containsEntry("customers", new VirtualTopicConfig("crm.customers"));
+    }
+
     private static ConsumerRecord<String, String> record(String value) {
         return record(0, value);
     }
