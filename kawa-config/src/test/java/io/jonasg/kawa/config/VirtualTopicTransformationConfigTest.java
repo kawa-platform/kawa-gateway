@@ -48,7 +48,7 @@ class VirtualTopicTransformationConfigTest {
     @Test
     void roundTripsTransformationsThroughTheConfigTopic() throws Exception {
         // given
-        var virtualTopic = new VirtualTopicConfig("orders.raw", null, false, new AvroFormatConfig(),
+        var virtualTopic = new VirtualTopicConfig("orders.raw", null, new AvroFormatConfig(),
                 List.of(new DropFieldsTransformationConfig(List.of("internal_risk_score")),
                         new ConvertTransformationConfig(new JsonFormatConfig())),
                 null);
@@ -110,7 +110,7 @@ class VirtualTopicTransformationConfigTest {
 
     @Test
     void refusesAConvertWithoutAValueFormat() {
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, null,
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, null,
                 List.of(new ConvertTransformationConfig(new JsonFormatConfig())), null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("require a 'valueFormat'");
@@ -125,7 +125,7 @@ class VirtualTopicTransformationConfigTest {
                 new DropFieldsTransformationConfig(List.of("secret")));
 
         // when / then
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(), steps, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("transformations[1] (convert): only header steps may follow it");
     }
@@ -133,7 +133,7 @@ class VirtualTopicTransformationConfigTest {
     @Test
     void roundTripsAnAvroOutputSubjectThroughTheConfigTopic() throws Exception {
         // given
-        var virtualTopic = new VirtualTopicConfig("orders.raw", null, false, new AvroFormatConfig(),
+        var virtualTopic = new VirtualTopicConfig("orders.raw", null, new AvroFormatConfig(),
                 List.of(new DropFieldsTransformationConfig(List.of("internal_risk_score")),
                         new ConvertTransformationConfig(new AvroFormatConfig(DecodeErrorPolicy.SKIP, "orders.virtual-value", 3))),
                 null);
@@ -169,7 +169,7 @@ class VirtualTopicTransformationConfigTest {
     void refusesAnAvroOutputWithoutASubject() {
         var steps = List.<TransformationConfig>of(new DropFieldsTransformationConfig(List.of("secret")));
 
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new AvroFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new AvroFormatConfig(), steps, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("requires a 'subject'");
     }
@@ -191,7 +191,7 @@ class VirtualTopicTransformationConfigTest {
     @Test
     void roundTripsAnXmlOutputThroughTheConfigTopic() throws Exception {
         // given
-        var virtualTopic = new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(),
+        var virtualTopic = new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(),
                 List.of(new ConvertTransformationConfig(new XmlFormatConfig(DecodeErrorPolicy.SKIP, "order"))),
                 null);
         var config = DynamicConfig.empty().upsertVirtualTopic("orders.xml", virtualTopic);
@@ -209,7 +209,7 @@ class VirtualTopicTransformationConfigTest {
     void refusesAnXmlOutputWithoutARoot() {
         var steps = List.<TransformationConfig>of(new DropFieldsTransformationConfig(List.of("secret")));
 
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new XmlFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new XmlFormatConfig(), steps, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("XML requires a 'root'");
     }
@@ -222,7 +222,7 @@ class VirtualTopicTransformationConfigTest {
                 new SetHeaderTransformationConfig("content-type", "application/avro"));
 
         // when
-        var virtualTopic = new VirtualTopicConfig("orders.raw", null, false, new AvroFormatConfig(), steps, null);
+        var virtualTopic = new VirtualTopicConfig("orders.raw", null, new AvroFormatConfig(), steps, null);
 
         // then
         assertThat(virtualTopic.transformations())
@@ -238,7 +238,7 @@ class VirtualTopicTransformationConfigTest {
                 new SetHeaderTransformationConfig("content-type", "application/xml"));
 
         // when
-        var virtualTopic = new VirtualTopicConfig("orders.raw", null, false, new XmlFormatConfig(), steps, null);
+        var virtualTopic = new VirtualTopicConfig("orders.raw", null, new XmlFormatConfig(), steps, null);
 
         // then
         assertThat(virtualTopic.transformations())
@@ -310,7 +310,7 @@ class VirtualTopicTransformationConfigTest {
                 new SetHeaderTransformationConfig("content-type", "application/avro"));
 
         // when / then
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new AvroFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new AvroFormatConfig(), steps, null))
                 .withFailMessage(() -> "A cel step encoding Avro without a subject was accepted because header steps came along")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("encoding transformed values as Avro requires a 'subject'");
@@ -324,7 +324,7 @@ class VirtualTopicTransformationConfigTest {
                 new CelTransformationConfig("{'id': value.id}"));
 
         // when / then
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new XmlFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new XmlFormatConfig(), steps, null))
                 .withFailMessage(() -> "A cel step encoding XML without a root was accepted because header steps came along")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("encoding transformed values as XML requires a 'root'");
@@ -336,7 +336,7 @@ class VirtualTopicTransformationConfigTest {
         var steps = List.<TransformationConfig>of(new ConvertTransformationConfig(new AvroFormatConfig()));
 
         // when / then
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(), steps, null))
                 .withFailMessage(() -> "A convert to Avro without a subject was accepted")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("encoding transformed values as Avro requires a 'subject'");
@@ -348,7 +348,7 @@ class VirtualTopicTransformationConfigTest {
         var steps = List.<TransformationConfig>of(new ConvertTransformationConfig(new XmlFormatConfig()));
 
         // when / then
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(), steps, null))
                 .withFailMessage(() -> "A convert to XML without a root was accepted")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("encoding transformed values as XML requires a 'root'");
@@ -363,7 +363,7 @@ class VirtualTopicTransformationConfigTest {
                 new SetHeaderTransformationConfig("content-type", "application/avro"));
 
         // when / then
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(), steps, null))
                 .withFailMessage(() -> "A convert to Avro without a subject was accepted because header steps followed it")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("encoding transformed values as Avro requires a 'subject'");
@@ -378,7 +378,7 @@ class VirtualTopicTransformationConfigTest {
                 new SetHeaderTransformationConfig("content-type", "application/xml"));
 
         // when / then
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(), steps, null))
                 .withFailMessage(() -> "A convert to XML without a root was accepted because header steps followed it")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("encoding transformed values as XML requires a 'root'");
@@ -439,7 +439,7 @@ class VirtualTopicTransformationConfigTest {
     @Test
     void roundTripsHeaderStepsAfterConvertThroughTheConfigTopic() throws Exception {
         // given
-        var virtualTopic = new VirtualTopicConfig("orders.raw", null, false, new AvroFormatConfig(),
+        var virtualTopic = new VirtualTopicConfig("orders.raw", null, new AvroFormatConfig(),
                 List.of(new DropFieldsTransformationConfig(List.of("internal_risk_score")),
                         new ConvertTransformationConfig(new JsonFormatConfig()),
                         new DropHeadersTransformationConfig(List.of("__TypeId__", "content-type")),
@@ -463,7 +463,7 @@ class VirtualTopicTransformationConfigTest {
     @Test
     void readsHeaderStepsBeforeConvert() {
         // when
-        var virtualTopic = new VirtualTopicConfig("orders.raw", null, false, new AvroFormatConfig(),
+        var virtualTopic = new VirtualTopicConfig("orders.raw", null, new AvroFormatConfig(),
                 List.of(new SetHeaderTransformationConfig("content-type", "application/json"),
                         new ConvertTransformationConfig(new JsonFormatConfig())),
                 null);
@@ -483,7 +483,7 @@ class VirtualTopicTransformationConfigTest {
                 new ConvertTransformationConfig(new JsonFormatConfig()));
 
         // when / then
-        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(), steps, null))
+        assertThatThrownBy(() -> new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(), steps, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("transformations[0] (convert): only header steps may follow it");
     }

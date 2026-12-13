@@ -125,7 +125,7 @@ class DynamicConfigManagerTest {
         var authorizer = new RbacAuthorizer(new RbacConfig(Map.of(), Map.of()));
         var manager = new DynamicConfigManager("localhost:9092", "__kawa",
                 virtualTopics, authorizer, new SaslAuthenticator(), emptyGovernance());
-        var invalid = new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(),
+        var invalid = new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(),
                 List.of(new CelTransformationConfig("{\"id\": value.id")), null);
         var broken = config(Map.of("orders", invalid), rbacAllowingReadOnOrders(), plainAuth(), null);
 

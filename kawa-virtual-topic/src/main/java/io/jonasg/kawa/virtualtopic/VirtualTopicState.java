@@ -3,8 +3,11 @@ package io.jonasg.kawa.virtualtopic;
 import io.jonasg.kawa.core.GatewayContext;
 
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.message.MetadataResponseData;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +21,8 @@ public final class VirtualTopicState {
 
     private final Map<String, String> physicalToVirtual = new LinkedHashMap<>();
     private final Set<String> hiddenTopics = new HashSet<>();
+    private final Set<MetadataResponseData.MetadataResponseTopic> verbatimTopics =
+            Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<TopicPartition, Long> fetchOffsets = new HashMap<>();
     private int fetchSessionId;
     private boolean offsetFetchAllTopics;
@@ -44,15 +49,26 @@ public final class VirtualTopicState {
         physicalToVirtual.put(physical, virtual);
     }
 
-    /// Keeps `virtual` out of this response: a physical topic is listed under each of its virtual topics, and the
-    /// principal may not see this one. Recorded by authorization, which runs before the response is renamed.
-    public void hide(String virtual) {
-        hiddenTopics.add(virtual);
+    /// Keeps `virtual` (a virtual or the physical name) out of this response: a physical topic is listed under its own
+    /// name and each of its virtual topics, and the principal may not see this one. Recorded by authorization, which runs before the response is renamed.
+    public void hide(String name) {
+        hiddenTopics.add(name);
     }
 
-    /// Whether `virtual` must be left out of this response, see [#hide].
-    public boolean isHidden(String virtual) {
-        return hiddenTopics.contains(virtual);
+    /// Whether `name` must be left out of this response, see [#hide].
+    public boolean isHidden(String name) {
+        return hiddenTopics.contains(name);
+    }
+
+    /// Marks a Metadata response entry the gateway answered itself, under the exact name the client asked for:
+    /// the transform must not rename it. Compared by identity, since a broker entry may carry the same name.
+    public void keepName(MetadataResponseData.MetadataResponseTopic topic) {
+        verbatimTopics.add(topic);
+    }
+
+    /// Whether the entry keeps its name, see [#keepName].
+    public boolean keepsName(MetadataResponseData.MetadataResponseTopic topic) {
+        return verbatimTopics.contains(topic);
     }
 
     /// The name this request used for `physical`, or `null` when the request did not rename it.
@@ -142,7 +158,7 @@ public final class VirtualTopicState {
         this.requestedTopics = Set.copyOf(topics);
     }
 
-    /// Whether the response may list `topic`: the request named it, or named no topics (all topics).
+    /// Whether the response may list `topic`: the request named it (as the client did), or named no topics.
     public boolean wasRequested(String topic) {
         return requestedTopics == null || requestedTopics.contains(topic);
     }

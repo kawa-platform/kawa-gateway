@@ -20,6 +20,7 @@ import org.apache.kafka.common.config.SaslConfigs;
 import org.apache.kafka.common.errors.ClusterAuthorizationException;
 import org.apache.kafka.common.errors.GroupAuthorizationException;
 import org.apache.kafka.common.errors.TopicAuthorizationException;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.apache.kafka.common.message.ProduceRequestData;
 import org.apache.kafka.common.message.ProduceResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
@@ -84,7 +85,15 @@ class RbacAuthorizationIT extends GatewayTestSupport {
 
     @Override
     protected List<NewTopic> initialTopics() {
-        return List.of(new NewTopic("orders", 1, (short) 1));
+        return List.of(
+                new NewTopic("orders", 1, (short) 1),
+                new NewTopic("crm.orders", 1, (short) 1),
+                new NewTopic("telemetry.raw", 1, (short) 1));
+    }
+
+    @Override
+    protected Map<String, String> virtualTopics() {
+        return Map.of("orders-v2", "crm.orders", "telemetry-live", "telemetry.raw");
     }
 
     @Override
@@ -97,6 +106,9 @@ class RbacAuthorizationIT extends GatewayTestSupport {
                         "carol", client("PLAIN", PASSWORD),
                         "dave", client("PLAIN", PASSWORD),
                         "erin", client("PLAIN", PASSWORD),
+                        "frank", client("PLAIN", PASSWORD),
+                        "grace", client("PLAIN", PASSWORD),
+                        "heidi", client("PLAIN", PASSWORD),
                         // GatewayTestSupport builds shared gatewayProducer/gatewayConsumer/gatewayAdmin
                         // as DEFAULT_PRINCIPAL for every subclass. This class never uses them, but if
                         // that principal cannot authenticate they reconnect in a tight loop for the
@@ -117,6 +129,12 @@ class RbacAuthorizationIT extends GatewayTestSupport {
         var groupMember = new RoleConfig(List.of(
                 new AclConfig(new ResourceConfig(ResourceType.GROUP, "orders-group"), AclOperation.READ),
                 new AclConfig(new ResourceConfig(ResourceType.GROUP, "orders-group"), AclOperation.DESCRIBE)));
+        var telemetryDescriber = new RoleConfig(List.of(
+                new AclConfig(new ResourceConfig(ResourceType.TOPIC, "telemetry.raw"), AclOperation.DESCRIBE)));
+        var virtualOrdersDescriber = new RoleConfig(List.of(
+                new AclConfig(new ResourceConfig(ResourceType.TOPIC, "orders-v2"), AclOperation.DESCRIBE)));
+        var telemetryWriter = new RoleConfig(List.of(
+                new AclConfig(new ResourceConfig(ResourceType.TOPIC, "telemetry.raw"), AclOperation.WRITE)));
         var admin = new RoleConfig(List.of(
                 new AclConfig(new ResourceConfig(ResourceType.CLUSTER, null), AclOperation.CREATE),
                 new AclConfig(new ResourceConfig(ResourceType.CLUSTER, null), AclOperation.DELETE),
@@ -127,6 +145,9 @@ class RbacAuthorizationIT extends GatewayTestSupport {
                         "producer", producer,
                         "consumer", consumer,
                         "describe-only", describeOnly,
+                        "telemetry-describer", telemetryDescriber,
+                        "virtual-orders-describer", virtualOrdersDescriber,
+                        "telemetry-writer", telemetryWriter,
                         "group-member", groupMember,
                         "admin", admin),
                 Map.of(
@@ -134,7 +155,10 @@ class RbacAuthorizationIT extends GatewayTestSupport {
                         "group-only", new GroupConfig(List.of("bob"), List.of("group-member")),
                         "cluster-admins", new GroupConfig(List.of("carol"), List.of("admin")),
                         "no-access", new GroupConfig(List.of("dave"), List.of()),
-                        "visibility-only", new GroupConfig(List.of("erin"), List.of("describe-only", "group-member"))));
+                        "visibility-only", new GroupConfig(List.of("erin"), List.of("describe-only", "group-member")),
+                        "telemetry-viewers", new GroupConfig(List.of("frank"), List.of("telemetry-describer")),
+                        "virtual-orders-viewers", new GroupConfig(List.of("grace"), List.of("virtual-orders-describer")),
+                        "telemetry-writers", new GroupConfig(List.of("heidi"), List.of("telemetry-writer"))));
     }
 
     @AfterEach
@@ -296,6 +320,82 @@ class RbacAuthorizationIT extends GatewayTestSupport {
         // the rebalance instead of honouring its timeout, which is why the previous assertion
         // could not pass.
         assertThat(visible).doesNotContain("orders");
+    }
+
+    @Test
+    @Timeout(30)
+    void listAllShowsPhysicalTopicUnderItsOwnNameForPrincipalWithDescribeOnIt() throws Exception {
+        // given
+        AdminClient admin = newAdmin("frank");
+
+        // when
+        Set<String> visible = admin.listTopics().names().get(10, TimeUnit.SECONDS);
+
+        // then
+        assertThat(visible)
+                .withFailMessage(() -> "Frank may describe 'telemetry.raw' but list-all returned %s".formatted(visible))
+                .contains("telemetry.raw")
+                .doesNotContain("telemetry-live", "crm.orders", "orders-v2");
+    }
+
+    @Test
+    @Timeout(30)
+    void listAllShowsOnlyTheVirtualTopicForPrincipalWithDescribeOnlyOnIt() throws Exception {
+        // given
+        AdminClient admin = newAdmin("grace");
+
+        // when
+        Set<String> visible = admin.listTopics().names().get(10, TimeUnit.SECONDS);
+
+        // then
+        assertThat(visible)
+                .withFailMessage(() -> "Grace may describe only 'orders-v2' but list-all returned %s".formatted(visible))
+                .contains("orders-v2")
+                .doesNotContain("crm.orders", "telemetry.raw", "telemetry-live");
+    }
+
+    @Test
+    @Timeout(30)
+    void listAllShowsPhysicalTopicForPrincipalWithOnlyWrite() throws Exception {
+        // given
+        AdminClient admin = newAdmin("heidi");
+
+        // when
+        Set<String> visible = admin.listTopics().names().get(10, TimeUnit.SECONDS);
+
+        // then
+        assertThat(visible)
+                .withFailMessage(() -> "Heidi may WRITE 'telemetry.raw' but list-all returned %s".formatted(visible))
+                .contains("telemetry.raw")
+                .doesNotContain("telemetry-live");
+    }
+
+    @Test
+    @Timeout(30)
+    void describeOfPhysicalTopicIsAnsweredUnderThePhysicalNameForPrincipalWithOnlyWrite() throws Exception {
+        // given
+        AdminClient admin = newAdmin("heidi");
+
+        // when
+        var descriptions = admin.describeTopics(List.of("telemetry.raw")).allTopicNames().get(10, TimeUnit.SECONDS);
+
+        // then
+        assertThat(descriptions)
+                .withFailMessage(() -> "Describe of 'telemetry.raw' was not answered under that name, got %s"
+                        .formatted(descriptions.keySet()))
+                .containsOnlyKeys("telemetry.raw");
+    }
+
+    @Test
+    @Timeout(30)
+    void describeOfPhysicalTopicWithoutDescribeIsUnknownEvenWhenItsVirtualTopicIsDescribable() {
+        // given
+        AdminClient admin = newAdmin("grace");
+
+        // when / then
+        assertThatThrownBy(() -> admin.describeTopics(List.of("crm.orders")).allTopicNames().get(10, TimeUnit.SECONDS))
+                .isInstanceOf(ExecutionException.class)
+                .hasCauseInstanceOf(UnknownTopicOrPartitionException.class);
     }
 
     @Test

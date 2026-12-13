@@ -23,7 +23,7 @@ class VirtualTopicManagerTest {
             "orders", new VirtualTopicConfig("orders-v2"),
             "customers", new VirtualTopicConfig("crm.customers",
                     new HeaderEqualsFilterConfig("tenant", "acme")),
-            "legacy", new VirtualTopicConfig("legacy-v1", null, true)));
+            "legacy", new VirtualTopicConfig("legacy-v1", null)));
 
     @Test
     void mapsVirtualToPhysical() {
@@ -73,27 +73,6 @@ class VirtualTopicManagerTest {
     }
 
     @Test
-    void exposesPhysicalTopicIsFalseByDefault() {
-        assertThat(virtualTopics.exposesPhysicalTopic("orders")).isFalse();
-        assertThat(virtualTopics.exposesPhysicalTopic("orders-v2")).isFalse();
-    }
-
-    @Test
-    void exposesPhysicalTopicWhenOptedIn() {
-        assertThat(virtualTopics.exposesPhysicalTopic("legacy"))
-                .withFailMessage(() -> "Virtual topic 'legacy' opted in to exposing its physical topic but was not exposed")
-                .isTrue();
-        assertThat(virtualTopics.exposesPhysicalTopic("legacy-v1"))
-                .withFailMessage(() -> "Physical topic 'legacy-v1' was exposed although only the virtual name 'legacy' opted in")
-                .isFalse();
-    }
-
-    @Test
-    void exposesPhysicalTopicIsFalseForNonVirtualTopics() {
-        assertThat(virtualTopics.exposesPhysicalTopic("plain")).isFalse();
-    }
-
-    @Test
     void reloadReplacesSnapshot() {
         // given
         var manager = new VirtualTopicManager(Map.of("orders", new VirtualTopicConfig("orders-v2")));
@@ -122,7 +101,7 @@ class VirtualTopicManagerTest {
     }
 
     @Test
-    void reloadCarriesFilterAndExposePhysicalTopic() {
+    void reloadCarriesFilter() {
         // given
         var manager = new VirtualTopicManager(Map.of());
 
@@ -130,12 +109,11 @@ class VirtualTopicManagerTest {
         manager.reload(Map.of(
                 "customers", new VirtualTopicConfig("crm.customers",
                         new HeaderEqualsFilterConfig("tenant", "acme")),
-                "legacy", new VirtualTopicConfig("legacy-v1", null, true)));
+                "legacy", new VirtualTopicConfig("legacy-v1", null)));
 
         // then
         assertThat(manager.filterFor("customers"))
                 .contains(new HeaderEqualsFilterConfig("tenant", "acme"));
-        assertThat(manager.exposesPhysicalTopic("legacy")).isTrue();
     }
 
     @Test
@@ -161,7 +139,6 @@ class VirtualTopicManagerTest {
                     manager.toVirtual("orders-v2");
                     manager.toVirtual("crm.customers");
                     manager.filterFor("customers");
-                    manager.exposesPhysicalTopic("legacy-v1");
                 }
             } catch (Throwable t) {
                 failure.set(t);
@@ -196,7 +173,7 @@ class VirtualTopicManagerTest {
     @Test
     void compilesTheTransformationsOfAVirtualTopic() {
         // given
-        var manager = new VirtualTopicManager(Map.of("orders", new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(),
+        var manager = new VirtualTopicManager(Map.of("orders", new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(),
                 List.of(new DropFieldsTransformationConfig(List.of("secret"))), null)));
 
         // then
@@ -211,7 +188,7 @@ class VirtualTopicManagerTest {
     @Test
     void keepsThePreviousMappingWhenATransformationDoesNotCompile() {
         // given
-        var invalid = new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(),
+        var invalid = new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(),
                 List.of(new CelTransformationConfig("value.")), null);
 
         // when / then
@@ -262,7 +239,7 @@ class VirtualTopicManagerTest {
     @Test
     void refusesToPrepareAMappingWithAnInvalidTransformationNamingTheVirtualTopic() {
         // given
-        var invalid = new VirtualTopicConfig("orders.raw", null, false, new JsonFormatConfig(),
+        var invalid = new VirtualTopicConfig("orders.raw", null, new JsonFormatConfig(),
                 List.of(new CelTransformationConfig("value.")), null);
 
         // when / then
@@ -277,7 +254,7 @@ class VirtualTopicManagerTest {
     @Test
     void acceptsAMappingWhoseConsumeFilterDoesNotCompile() {
         // given
-        var unfilterable = new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a >"), false, new JsonFormatConfig());
+        var unfilterable = new VirtualTopicConfig("orders.raw", new CelFilterConfig("value.a >"), new JsonFormatConfig());
 
         // when / then
         assertThatCode(() -> virtualTopics.reload(Map.of("orders", unfilterable)))

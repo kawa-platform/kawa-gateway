@@ -108,7 +108,7 @@ class SchemaRegistryConfigTest {
     @Test
     void roundTripsAnAvroValueFormatThroughTheConfigTopic() throws Exception {
         // given
-        var virtualTopic = new VirtualTopicConfig("orders", new CelFilterConfig("value.region == \"eu\""), false,
+        var virtualTopic = new VirtualTopicConfig("orders", new CelFilterConfig("value.region == \"eu\""),
                 new AvroFormatConfig(DecodeErrorPolicy.INCLUDE));
         var config = DynamicConfig.empty().upsertVirtualTopic("orders.eu", virtualTopic);
 

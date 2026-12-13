@@ -47,17 +47,17 @@ class TransformedVirtualTopicIT extends GatewayTestSupport {
     @Override
     protected Map<String, VirtualTopicConfig> filteredVirtualTopics() {
         return Map.of(
-                "orders-xml", new VirtualTopicConfig("orders-json", null, false, new JsonFormatConfig(DecodeErrorPolicy.SKIP),
+                "orders-xml", new VirtualTopicConfig("orders-json", null, new JsonFormatConfig(DecodeErrorPolicy.SKIP),
                         List.of(new DropFieldsTransformationConfig(List.of("internal_risk_score")),
                                 new RenameFieldTransformationConfig("order_id", "id"),
                                 new ConvertTransformationConfig(new XmlFormatConfig(DecodeErrorPolicy.SKIP, "order"))),
                         null),
-                "invoices-xml", new VirtualTopicConfig("invoices-json", null, false, new JsonFormatConfig(DecodeErrorPolicy.INCLUDE),
+                "invoices-xml", new VirtualTopicConfig("invoices-json", null, new JsonFormatConfig(DecodeErrorPolicy.INCLUDE),
                         List.of(new ConvertTransformationConfig(new XmlFormatConfig(DecodeErrorPolicy.SKIP, "invoice")),
                                 new DropHeadersTransformationConfig(List.of("__TypeId__")),
                                 new SetHeaderTransformationConfig("content-type", "application/xml")),
                         null),
-                "events-clean", new VirtualTopicConfig("events-raw", null, false, null,
+                "events-clean", new VirtualTopicConfig("events-raw", null, null,
                         List.of(new DropHeadersTransformationConfig(List.of("__TypeId__"))), null));
     }
 

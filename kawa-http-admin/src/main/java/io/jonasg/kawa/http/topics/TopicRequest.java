@@ -23,7 +23,6 @@ record TopicRequest(
         Map<String, String> configs,
         String topic,
         VirtualTopicFilterConfig filter,
-        Boolean exposePhysicalTopic,
         PayloadFormatConfig valueFormat,
         List<JsonNode> transformations
 ) {

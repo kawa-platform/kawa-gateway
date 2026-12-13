@@ -55,7 +55,6 @@ class AdminGetTopicsIT extends AdminHTTPTestSupport {
                           "replicationFactor" : 1,
                           "filter" : null,
                           "physicalTopic" : "orders-v2",
-                          "exposePhysicalTopic" : false,
                           "valueFormat" : null,
                           "transformations" : [],
                           "managedBy" : null
@@ -67,7 +66,6 @@ class AdminGetTopicsIT extends AdminHTTPTestSupport {
                           "replicationFactor" : 1,
                           "filter" : null,
                           "physicalTopic" : null,
-                          "exposePhysicalTopic" : null,
                           "valueFormat" : null,
                           "transformations" : null,
                           "managedBy" : null

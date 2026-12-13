@@ -19,7 +19,7 @@ class McpResourcesSliceTest extends McpSliceTestBase {
         // given
         cache = cacheWith(topic("orders-v2", 1, 1), topic("orders-archive", 1, 1), topic("payments", 1, 1));
         virtualTopics = new VirtualTopicManager(Map.of(
-                "orders", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu"), false,
+                "orders", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu"),
                         new JsonFormatConfig())));
         startServer();
 

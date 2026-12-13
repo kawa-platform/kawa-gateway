@@ -10,6 +10,9 @@ import org.apache.kafka.common.acl.AclPermissionType;
 import org.apache.kafka.common.resource.PatternType;
 import org.apache.kafka.common.resource.ResourceType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 import java.util.Map;
@@ -35,6 +38,21 @@ class RbacAuthorizerTest {
         }
         return new RbacAuthorizer(new RbacConfig(roleMap, Map.of(
                 "team", new GroupConfig(List.of("alice"), roleNames))));
+    }
+
+    private static final String RESOURCE = "res";
+
+    private static AclConfig on(ResourceType type, AclOperation operation, AclPermissionType permission) {
+        String pattern = type == ResourceType.CLUSTER ? null : RESOURCE;
+        return acl(type, pattern, PatternType.LITERAL, operation, permission);
+    }
+
+    private static boolean check(RbacAuthorizer authorizer, ResourceType type, AclOperation operation) {
+        return authorizer.isAuthorized("alice", type, RESOURCE, operation);
+    }
+
+    private static RbacAuthorizer authorizerWith(AclConfig... acls) {
+        return authorizer(new RoleConfig(List.of(acls)));
     }
 
     @Test
@@ -205,6 +223,122 @@ class RbacAuthorizerTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("missing-role");
         assertThat(authorizer.isAuthorized("alice", ResourceType.TOPIC, "orders", AclOperation.READ)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "TOPIC,READ", "TOPIC,WRITE", "TOPIC,DELETE", "TOPIC,ALTER",
+            "GROUP,READ", "GROUP,WRITE", "GROUP,DELETE", "GROUP,ALTER",
+            "CLUSTER,READ", "CLUSTER,WRITE", "CLUSTER,DELETE", "CLUSTER,ALTER",
+            "TRANSACTIONAL_ID,READ", "TRANSACTIONAL_ID,WRITE", "TRANSACTIONAL_ID,DELETE", "TRANSACTIONAL_ID,ALTER"})
+    void allowOnReadWriteDeleteOrAlterImpliesDescribe(ResourceType type, AclOperation granted) {
+        // given
+        var authorizer = authorizerWith(on(type, granted, AclPermissionType.ALLOW));
+
+        // when / then
+        assertThat(check(authorizer, type, AclOperation.DESCRIBE)).isTrue();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ResourceType.class, names = {"TOPIC", "GROUP", "CLUSTER", "TRANSACTIONAL_ID"})
+    void allowOnAlterConfigsImpliesDescribeConfigs(ResourceType type) {
+        // given
+        var authorizer = authorizerWith(on(type, AclOperation.ALTER_CONFIGS, AclPermissionType.ALLOW));
+
+        // when / then
+        assertThat(check(authorizer, type, AclOperation.DESCRIBE_CONFIGS)).isTrue();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ResourceType.class, names = {"TOPIC", "GROUP", "CLUSTER", "TRANSACTIONAL_ID"})
+    void denyDescribeOverridesDescribeImpliedByRead(ResourceType type) {
+        // given
+        var authorizer = authorizerWith(
+                on(type, AclOperation.READ, AclPermissionType.ALLOW),
+                on(type, AclOperation.DESCRIBE, AclPermissionType.DENY));
+
+        // when / then
+        assertThat(check(authorizer, type, AclOperation.DESCRIBE)).isFalse();
+        assertThat(check(authorizer, type, AclOperation.READ)).isTrue();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ResourceType.class, names = {"TOPIC", "GROUP", "CLUSTER", "TRANSACTIONAL_ID"})
+    void denyDescribeConfigsOverridesImpliedByAlterConfigs(ResourceType type) {
+        // given
+        var authorizer = authorizerWith(
+                on(type, AclOperation.ALTER_CONFIGS, AclPermissionType.ALLOW),
+                on(type, AclOperation.DESCRIBE_CONFIGS, AclPermissionType.DENY));
+
+        // when / then
+        assertThat(check(authorizer, type, AclOperation.DESCRIBE_CONFIGS)).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ResourceType.class, names = {"TOPIC", "GROUP", "CLUSTER", "TRANSACTIONAL_ID"})
+    void denyReadDoesNotDenyExplicitlyAllowedDescribe(ResourceType type) {
+        // given
+        var authorizer = authorizerWith(
+                on(type, AclOperation.DESCRIBE, AclPermissionType.ALLOW),
+                on(type, AclOperation.READ, AclPermissionType.DENY));
+
+        // when / then
+        assertThat(check(authorizer, type, AclOperation.DESCRIBE)).isTrue();
+        assertThat(check(authorizer, type, AclOperation.READ)).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ResourceType.class, names = {"TOPIC", "GROUP", "CLUSTER", "TRANSACTIONAL_ID"})
+    void denyReadAloneDoesNotAuthorizeDescribe(ResourceType type) {
+        // given
+        var authorizer = authorizerWith(on(type, AclOperation.READ, AclPermissionType.DENY));
+
+        // when / then
+        assertThat(check(authorizer, type, AclOperation.DESCRIBE)).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ResourceType.class, names = {"TOPIC", "GROUP", "CLUSTER", "TRANSACTIONAL_ID"})
+    void allowDescribeDoesNotAuthorizeRead(ResourceType type) {
+        // given
+        var authorizer = authorizerWith(on(type, AclOperation.DESCRIBE, AclPermissionType.ALLOW));
+
+        // when / then
+        assertThat(check(authorizer, type, AclOperation.READ)).isFalse();
+        assertThat(check(authorizer, type, AclOperation.WRITE)).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ResourceType.class, names = {"TOPIC", "GROUP", "CLUSTER", "TRANSACTIONAL_ID"})
+    void allowCreateDoesNotAuthorizeDescribe(ResourceType type) {
+        // given
+        var authorizer = authorizerWith(on(type, AclOperation.CREATE, AclPermissionType.ALLOW));
+
+        // when / then
+        assertThat(check(authorizer, type, AclOperation.DESCRIBE)).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ResourceType.class, names = {"TOPIC", "GROUP", "CLUSTER", "TRANSACTIONAL_ID"})
+    void allowAlterConfigsDoesNotAuthorizeDescribeOrAlter(ResourceType type) {
+        // given
+        var authorizer = authorizerWith(on(type, AclOperation.ALTER_CONFIGS, AclPermissionType.ALLOW));
+
+        // when / then
+        assertThat(check(authorizer, type, AclOperation.DESCRIBE)).isFalse();
+        assertThat(check(authorizer, type, AclOperation.ALTER)).isFalse();
+    }
+
+    @Test
+    void impliedDescribeDoesNotCrossResources() {
+        // given
+        var authorizer = authorizer(new RoleConfig(List.of(
+                acl(ResourceType.TOPIC, "orders", PatternType.LITERAL, AclOperation.READ, AclPermissionType.ALLOW))));
+
+        // when / then
+        assertThat(authorizer.isAuthorized("alice", ResourceType.TOPIC, "orders", AclOperation.DESCRIBE)).isTrue();
+        assertThat(authorizer.isAuthorized("alice", ResourceType.TOPIC, "other", AclOperation.DESCRIBE)).isFalse();
+        assertThat(authorizer.isAuthorized("alice", ResourceType.GROUP, "orders", AclOperation.DESCRIBE)).isFalse();
     }
 
     @Test

@@ -20,7 +20,6 @@ import java.util.Map;
 ///   orders: orders-v2
 ///   customers:
 ///     topic: crm.customers
-///     exposePhysicalTopic: true
 ///   orders.virtual:
 ///     topic: orders.raw
 ///     valueFormat: {type: avro}
@@ -75,30 +74,14 @@ public final class VirtualTopicMapDeserializer extends ValueDeserializer<Map<Str
                     + "': expected a topic name string or a map with a 'topic' key");
         }
         VirtualTopicFilterConfig filter = parseFilter(virtualTopic, object.get("filter"), context);
-        boolean exposePhysicalTopic = parseExposePhysicalTopic(virtualTopic, object.get("exposePhysicalTopic"));
         PayloadFormatConfig valueFormat = parseValueFormat(virtualTopic, object.get("valueFormat"), context);
         List<TransformationConfig> transformations = parseTransformations(virtualTopic, object.get("transformations"), context);
         ManagedBy managedBy = parseManagedBy(virtualTopic, object.get("managedBy"), context);
         try {
-            return new VirtualTopicConfig(topicNode.stringValue(), filter, exposePhysicalTopic, valueFormat, transformations, managedBy);
+            return new VirtualTopicConfig(topicNode.stringValue(), filter, valueFormat, transformations, managedBy);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("Invalid virtual topic mapping for topic '" + virtualTopic + "': " + e.getMessage(), e);
         }
-    }
-
-    private static boolean parseExposePhysicalTopic(
-            String virtualTopic,
-            JsonNode node
-    ) {
-        if (node == null || node.isNull()) {
-            return false;
-        }
-        if (!node.isBoolean()) {
-            throw new IllegalArgumentException(
-                    "Invalid virtual topic mapping for topic '" + virtualTopic
-                    + "': 'exposePhysicalTopic' must be a boolean");
-        }
-        return node.booleanValue();
     }
 
     /// Delegates the `filter` node to Jackson's polymorphic `type`-based dispatch

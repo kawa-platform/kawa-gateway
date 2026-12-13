@@ -18,7 +18,6 @@ record VirtualTopicConfigPatch(
         String name,
         String topic,
         @Nullable JsonNode filter,
-        Boolean exposePhysicalTopic,
         @Nullable JsonNode valueFormat,
         List<JsonNode> transformations
 ) {

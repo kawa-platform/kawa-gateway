@@ -61,15 +61,11 @@ public record TopicDescriptionView(
                         "avro",
                         "raw"
                       ]
-                    },
-                    "exposesPhysicalTopic": {
-                      "type": "boolean"
                     }
                   },
                   "required": [
                     "topicName",
-                    "valueFormat",
-                    "exposesPhysicalTopic"
+                    "valueFormat"
                   ],
                   "additionalProperties": false
                 },
@@ -118,13 +114,11 @@ public record TopicDescriptionView(
     /// @param topicName            the virtual topic's name
     /// @param filter               the consume filter; absent when every record is served
     /// @param valueFormat          how record values are encoded: `json`, `avro`, or `raw` when not decoded
-    /// @param exposesPhysicalTopic whether the physical topic is also served under its own name
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record VirtualTopicDetails(
             String topicName,
             @Nullable FilterView filter,
-            String valueFormat,
-            boolean exposesPhysicalTopic
+            String valueFormat
     ) {
     }
 
@@ -152,8 +146,7 @@ public record TopicDescriptionView(
                 virtual == null ? null : new VirtualTopicDetails(
                         virtual.name(),
                         VirtualTopicViews.filter(virtual.filter()),
-                        VirtualTopicViews.valueFormat(virtual.valueFormat()),
-                        virtual.exposePhysicalTopic()
+                        VirtualTopicViews.valueFormat(virtual.valueFormat())
                 ),
                 new PhysicalTopicDetails(
                         description.physicalTopic(),

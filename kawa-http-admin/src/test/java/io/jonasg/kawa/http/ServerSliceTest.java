@@ -39,6 +39,19 @@ class ServerSliceTest extends AdminHttpSliceTestBase {
     }
 
     @Test
+    void doesNotDocumentExposePhysicalTopicInTheServedApiSchema() throws Exception {
+        // given
+        startServer();
+
+        // when
+        var response = send("GET", "/docs", null);
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).doesNotContain("exposePhysicalTopic");
+    }
+
+    @Test
     void servesPreflightRequestWithCorsHeadersWhenConfigured() throws Exception {
         // given
         cors = new CorsConfig(List.of("http://localhost:8080"), null, null, null, null);

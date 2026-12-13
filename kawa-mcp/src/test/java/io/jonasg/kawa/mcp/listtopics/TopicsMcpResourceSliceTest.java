@@ -21,7 +21,7 @@ class TopicsMcpResourceSliceTest extends McpSliceTestBase {
         // given
         brokerAdmin.states.put("orders-v2", new TopicState(3, 2, Map.of()));
         virtualTopics = new VirtualTopicManager(Map.of(
-                "orders", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu"), false,
+                "orders", new VirtualTopicConfig("orders-v2", new HeaderEqualsFilterConfig("region", "eu"),
                         new JsonFormatConfig())));
         cache = cacheWith(topic("orders-v2", 4, 2));
         startServer();

@@ -11,8 +11,9 @@ import java.util.concurrent.TimeUnit;
 
 import static io.jonasg.kawa.test.KawaAssertions.assertThat;
 
-/// The virtual-topics module switched off and on at runtime through the admin API: while it is off
-/// clients see the cluster's physical topics, but still reach every broker through the gateway.
+/// The virtual-topics module switched off and on at runtime through the admin API: while it is on
+/// (and no RBAC restricts it) clients see both a physical topic and its virtual topics, while it is off
+/// they see only the cluster's physical topics, and they still reach every broker through the gateway.
 class VirtualTopicsModuleIT extends AdminHTTPTestSupport {
 
     @Override
@@ -29,9 +30,8 @@ class VirtualTopicsModuleIT extends AdminHTTPTestSupport {
     void showsPhysicalTopicsWhileVirtualTopicsAreSwitchedOff() throws Exception {
         // given
         assertThat(topicNames())
-                .withFailMessage(() -> "virtual topic 'orders' is not listed while the module is on")
-                .contains("orders")
-                .doesNotContain("orders-v2");
+                .withFailMessage(() -> "expected both virtual topic 'orders' and physical topic 'orders-v2' while the module is on")
+                .contains("orders", "orders-v2");
 
         // when
         switchVirtualTopics(false);
@@ -55,9 +55,8 @@ class VirtualTopicsModuleIT extends AdminHTTPTestSupport {
         // then
         Set<String> whileOn = topicNames();
         assertThat(whileOn)
-                .withFailMessage(() -> "virtual topic 'orders' is not listed again after switching the module back on: " + whileOn)
-                .contains("orders")
-                .doesNotContain("orders-v2");
+                .withFailMessage(() -> "expected both 'orders' and 'orders-v2' again after switching the module back on: " + whileOn)
+                .contains("orders", "orders-v2");
     }
 
     private Set<String> topicNames() throws Exception {

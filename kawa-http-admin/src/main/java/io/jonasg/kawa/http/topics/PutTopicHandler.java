@@ -4,13 +4,11 @@ import io.jonasg.kawa.http.configchange.ConflictException;
 import io.jonasg.kawa.http.configchange.Consistency;
 import io.jonasg.kawa.http.configchange.ForbiddenException;
 import io.jonasg.kawa.http.web.Router;
-import tools.jackson.databind.json.JsonMapper;
 
 /// Serves `PUT /topics/{name}`: upserts the virtual topic config for `name`.
 final class PutTopicHandler implements Router.Handler {
 
     private final TopicService topicService;
-    private final JsonMapper mapper = JsonMapper.builder().build();
 
     PutTopicHandler(TopicService topicService) {
         this.topicService = topicService;
@@ -21,7 +19,7 @@ final class PutTopicHandler implements Router.Handler {
         String name = request.pathParams().get("name");
         TopicRequest body;
         try {
-            body = mapper.readValue(request.body(), TopicRequest.class);
+            body = TopicBodyMapper.MAPPER.readValue(request.body(), TopicRequest.class);
         } catch (Exception e) {
             return Router.Response.badRequest("invalid topic body: " + e.getMessage());
         }
@@ -31,7 +29,6 @@ final class PutTopicHandler implements Router.Handler {
             return Router.Response.ok(new VirtualTopicConfigView(
                     value.topic(),
                     value.filter(),
-                    value.exposePhysicalTopic(),
                     value.valueFormat(),
                     value.transformations(),
                     value.managedBy()));

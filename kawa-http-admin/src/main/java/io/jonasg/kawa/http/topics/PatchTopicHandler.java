@@ -5,13 +5,11 @@ import io.jonasg.kawa.http.configchange.Consistency;
 import io.jonasg.kawa.http.configchange.ForbiddenException;
 import io.jonasg.kawa.http.configchange.NotFoundException;
 import io.jonasg.kawa.http.web.Router;
-import tools.jackson.databind.json.JsonMapper;
 
 /// Serves `PATCH /topics/{name}` for partial updates and atomic renames of virtual topics.
 final class PatchTopicHandler implements Router.Handler {
 
     private final TopicService topicService;
-    private final JsonMapper mapper = JsonMapper.builder().build();
 
     PatchTopicHandler(TopicService topicService) {
         this.topicService = topicService;
@@ -22,7 +20,7 @@ final class PatchTopicHandler implements Router.Handler {
         String name = request.pathParams().get("name");
         VirtualTopicConfigPatch patch;
         try {
-            patch = mapper.readValue(request.body(), VirtualTopicConfigPatch.class);
+            patch = TopicBodyMapper.MAPPER.readValue(request.body(), VirtualTopicConfigPatch.class);
         } catch (Exception e) {
             return Router.Response.badRequest("invalid topic body: " + e.getMessage());
         }
@@ -32,7 +30,6 @@ final class PatchTopicHandler implements Router.Handler {
             return Router.Response.ok(new VirtualTopicConfigView(
                     value.topic(),
                     value.filter(),
-                    value.exposePhysicalTopic(),
                     value.valueFormat(),
                     value.transformations(),
                     value.managedBy()));

@@ -41,7 +41,7 @@ class FailingTransformedVirtualTopicIT extends GatewayTestSupport {
 
     @Override
     protected Map<String, VirtualTopicConfig> filteredVirtualTopics() {
-        return Map.of("payments", new VirtualTopicConfig("payments-json", null, false, new JsonFormatConfig(DecodeErrorPolicy.FAIL),
+        return Map.of("payments", new VirtualTopicConfig("payments-json", null, new JsonFormatConfig(DecodeErrorPolicy.FAIL),
                 List.of(new RenameFieldTransformationConfig("payment_id", "id")), null));
     }
 

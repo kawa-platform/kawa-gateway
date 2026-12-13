@@ -60,6 +60,10 @@ public final class RbacAuthorizer {
     ///
     /// Default-deny: `false` unless at least one matching ACL allows it. Any matching
     /// [AclPermissionType#DENY] ACL denies immediately, regardless of what else matches.
+    ///
+    /// Operations are matched as Kafka's authorizer does: an ALLOW on READ, WRITE, DELETE or ALTER
+    /// also authorizes DESCRIBE, and an ALLOW on ALTER_CONFIGS also authorizes DESCRIBE_CONFIGS. A
+    /// DENY matches only the operation it names (or ALL). See `coversOperation`.
     public boolean isAuthorized(String principal, ResourceType type, String resource, AclOperation operation) {
         boolean allowed = false;
         for (AclConfig acl : aclsFor(principal)) {
@@ -100,12 +104,38 @@ public final class RbacAuthorizer {
                         entry -> List.copyOf(entry.getValue())));
     }
 
+    /// Whether `acl` covers the requested `operation`, following Kafka's implied operations.
+    ///
+    /// - Any ACL covers its own operation, and [AclOperation#ALL] covers every operation.
+    /// - An [AclPermissionType#ALLOW] on READ, WRITE, DELETE or ALTER also covers DESCRIBE, and an
+    ///   ALLOW on ALTER_CONFIGS also covers DESCRIBE_CONFIGS.
+    /// - A [AclPermissionType#DENY] never implies anything: it covers only the operation it names
+    ///   (or ALL), so DENY READ does not deny DESCRIBE, while DENY DESCRIBE still wins over an
+    ///   ALLOW READ.
+    /// - Implication is one-way (ALLOW DESCRIBE does not grant READ) and is evaluated per ACL, so
+    ///   it never crosses resource type or resource name.
+    private static boolean coversOperation(AclConfig acl, AclOperation operation) {
+        AclOperation granted = acl.operation();
+        if (granted == AclOperation.ALL || granted == operation) {
+            return true;
+        }
+        if (acl.permission() != AclPermissionType.ALLOW) {
+            return false;
+        }
+        return switch (operation) {
+            case DESCRIBE -> granted == AclOperation.READ || granted == AclOperation.WRITE
+                    || granted == AclOperation.DELETE || granted == AclOperation.ALTER;
+            case DESCRIBE_CONFIGS -> granted == AclOperation.ALTER_CONFIGS;
+            default -> false;
+        };
+    }
+
     private static boolean matches(AclConfig acl, ResourceType type, String resource, AclOperation operation) {
         ResourceConfig res = acl.resource();
         if (res.type() != type) {
             return false;
         }
-        if (operation != acl.operation() && acl.operation() != AclOperation.ALL) {
+        if (!coversOperation(acl, operation)) {
             return false;
         }
         if (res.type() == ResourceType.CLUSTER) {

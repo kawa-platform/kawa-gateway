@@ -64,7 +64,6 @@ class TransactionalConfigTopicWriterTest {
             var virtualTopic = new VirtualTopicConfig(
                     "orders",
                     new CelFilterConfig("value.status == \"PAID\""),
-                    false,
                     new JsonFormatConfig(DecodeErrorPolicy.INCLUDE));
             var config = DynamicConfig.empty().upsertVirtualTopic("paid-orders", virtualTopic);
 
