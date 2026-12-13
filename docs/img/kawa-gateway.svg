@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 372" width="920" height="372" role="img" aria-labelledby="title desc">
+  <title id="title">Request path through the kawa gateway</title>
+  <desc id="desc">Kafka producers and consumers connect to the kawa gateway on port 9092 using the Kafka protocol. A request can pass through four stages before it reaches the Kafka cluster behind the gateway: authentication, RBAC, virtual topics and governance. Every stage is optional. RBAC, virtual topics and governance are runtime modules that are on by default and can be switched on or off; a switched-off stage is skipped. Authentication is not a module: it depends on the listener and is absent on a PLAINTEXT listener. The admin API on port 8080 is used by kawa studio and MCP clients to manage the gateway; MCP is an optional module that is off by default.</desc>
+  <style>
+    /* kawa-design tokens (tokens.css): dark by default, like kawa studio; light follows the viewer's theme. */
+    svg {
+      --bg: #020b18; --surface: #07182b; --elevated: #0c2238; --line: rgba(173, 192, 210, .13); --divider: #19344b;
+      --text: #ffffff; --muted: #adc0d2;
+      --accent: #22d3ee; --accent-soft: #07293a; --brand: #c9a227; --on-brand: #020b18;
+      --warning: #fbbf24; --warning-soft: rgba(251, 191, 36, .08); --warning-line: rgba(251, 191, 36, .45);
+      --danger: #f87171; --code: #e18bb7; --flow: rgba(173, 192, 210, .45);
+      --glow-1: rgba(34, 211, 238, .10); --glow-2: rgba(201, 162, 39, .08);
+    }
+    @media (prefers-color-scheme: light) {
+      svg {
+        --bg: #eef2f7; --surface: #ffffff; --elevated: #f1f5f9; --line: rgba(11, 26, 46, .09); --divider: #dbe2ea;
+        --text: #020617; --muted: #475569;
+        --accent: #0891b2; --accent-soft: #e0f2fe; --brand: #f5c518; --on-brand: #0f172a;
+        --warning: #b45309; --warning-soft: rgba(217, 119, 6, .07); --warning-line: rgba(217, 119, 6, .45);
+        --danger: #dc2626; --code: #b0457c; --flow: rgba(71, 85, 105, .45);
+        --glow-1: rgba(8, 145, 178, .07); --glow-2: rgba(245, 197, 24, .09);
+      }
+    }
+    text { font-family: Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: var(--text); }
+    .mono, .pill-t, .code { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .bg { fill: var(--bg); }
+    .card { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+    .row { fill: var(--elevated); stroke: var(--line); stroke-width: 1; }
+    .tile { fill: var(--elevated); stroke: var(--line); stroke-width: 1; }
+    .ico { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .ico-warn { fill: none; stroke: var(--warning); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .brand { fill: var(--brand); }
+    .brand-t { fill: var(--on-brand); font-size: 21px; font-weight: 600; }
+    .h1 { font-size: 17px; font-weight: 600; }
+    .h { font-size: 15px; font-weight: 600; }
+    .d { font-size: 12.5px; fill: var(--muted); }
+    .sec { font-size: 10.5px; font-weight: 500; letter-spacing: .09em; fill: var(--muted); }
+    .sec-v { font-size: 10.5px; font-weight: 500; letter-spacing: .09em; fill: var(--accent); }
+    .mono { font-size: 13.5px; }
+    .code { font-size: 11px; fill: var(--code); }
+    .pill { fill: var(--elevated); }
+    .pill-t { font-size: 11px; fill: var(--muted); }
+    .pill-opt { fill: var(--elevated); stroke: var(--flow); stroke-width: 1.2; stroke-dasharray: 4 3; }
+    .pill-s { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.5px; fill: var(--muted); }
+    .leg { font-size: 11px; fill: var(--muted); }
+    .tog-t { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; }
+    .tog-k { fill: var(--accent); }
+    .link { fill: var(--accent-soft); }
+    .link-t { font-size: 11.5px; font-weight: 500; fill: var(--accent); }
+    .dot { fill: var(--brand); }
+    .divider { stroke: var(--divider); stroke-width: 1; }
+    .knob { fill: var(--surface); stroke: var(--line); }
+    .flow { fill: none; stroke: var(--flow); stroke-width: 1.5; }
+    .flow-v { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+    .dash { fill: none; stroke: var(--flow); stroke-width: 1.4; stroke-dasharray: 4 4; }
+    .deny { fill: none; stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .deny-t { font-size: 11.5px; font-weight: 500; fill: var(--danger); }
+    .warn-box { fill: var(--warning-soft); stroke: var(--warning-line); stroke-width: 1; }
+    .warn-t { font-size: 11.5px; fill: var(--warning); }
+    .head { fill: var(--flow); } .head-v { fill: var(--accent); } .head-d { fill: var(--danger); }
+    .g1 { stop-color: var(--glow-1); } .g1-end { stop-color: var(--glow-1); stop-opacity: 0; }
+    .g2 { stop-color: var(--glow-2); } .g2-end { stop-color: var(--glow-2); stop-opacity: 0; }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="av" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="head-v" d="M0,0 L10,5 L0,10 z"/></marker>
+    <radialGradient id="glow1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(240 20) scale(520 300)">
+      <stop offset="0" class="g1"/><stop offset="1" class="g1-end"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(820 300) scale(480 280)">
+      <stop offset="0" class="g2"/><stop offset="1" class="g2-end"/>
+    </radialGradient>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
+    <symbol id="i-dash" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></symbol>
+    <symbol id="tog" viewBox="0 0 16 8"><rect class="tog-t" x=".5" y=".5" width="15" height="7" rx="3.5"/><circle class="tog-k" cx="12" cy="4" r="2.5"/></symbol>
+  </defs>
+
+  <rect class="bg" width="920" height="372" rx="18"/>
+  <rect fill="url(#glow1)" width="920" height="372" rx="18"/>
+  <rect fill="url(#glow2)" width="920" height="372" rx="18"/>
+
+  <!-- clients -->
+  <rect class="card" x="24" y="70" width="180" height="122" rx="16"/>
+  <rect class="tile" x="42" y="88" width="36" height="36" rx="10"/>
+  <use href="#i-monitor" class="ico" x="50" y="96" width="20" height="20"/>
+  <text class="h" x="88" y="111">Kafka clients</text>
+  <text class="d" x="42" y="152">producers and</text>
+  <text class="d" x="42" y="170">consumers</text>
+
+  <!-- gateway -->
+  <rect class="card" x="236" y="28" width="448" height="206" rx="16"/>
+  <rect class="brand" x="254" y="46" width="36" height="36" rx="10"/>
+  <text class="brand-t" x="272" y="71" text-anchor="middle" style="font-size: 19px">川</text>
+  <text class="h" x="302" y="61">kawa gateway</text>
+  <rect class="pill" x="302" y="68" width="150" height="18" rx="6"/>
+  <text class="pill-t" x="309" y="81">Kafka protocol :9092</text>
+  <line class="divider" x1="254" y1="102" x2="666" y2="102"/>
+  <text class="sec" x="254" y="124">REQUEST PIPELINE</text>
+  <rect class="pill-opt" x="254" y="134" width="108" height="40" rx="6"/>
+  <text class="pill-t" x="308" y="151" text-anchor="middle">authentication</text>
+  <text class="pill-s" x="308" y="166" text-anchor="middle">per listener</text>
+  <rect class="pill" x="377" y="134" width="60" height="40" rx="6"/>
+  <text class="pill-t" x="407" y="151" text-anchor="middle">RBAC</text>
+  <use href="#tog" x="399" y="158" width="16" height="8"/>
+  <rect class="pill" x="452" y="134" width="108" height="40" rx="6"/>
+  <text class="pill-t" x="506" y="151" text-anchor="middle">virtual topics</text>
+  <use href="#tog" x="498" y="158" width="16" height="8"/>
+  <rect class="pill" x="575" y="134" width="90" height="40" rx="6"/>
+  <text class="pill-t" x="620" y="151" text-anchor="middle">governance</text>
+  <use href="#tog" x="612" y="158" width="16" height="8"/>
+  <path class="flow-v" d="M364,154 H375" marker-end="url(#av)"/>
+  <path class="flow-v" d="M439,154 H450" marker-end="url(#av)"/>
+  <path class="flow-v" d="M562,154 H573" marker-end="url(#av)"/>
+  <text class="d" x="254" y="196">Each stage is optional; a switched-off stage is skipped.</text>
+  <use href="#tog" x="254" y="208" width="16" height="8"/>
+  <text class="leg" x="276" y="216">runtime module: on or off</text>
+  <rect class="pill-opt" x="444" y="207" width="16" height="10" rx="3"/>
+  <text class="leg" x="466" y="216">per listener, none on PLAINTEXT</text>
+
+  <!-- cluster -->
+  <rect class="card" x="716" y="70" width="180" height="122" rx="16"/>
+  <rect class="tile" x="734" y="88" width="36" height="36" rx="10"/>
+  <use href="#i-database" class="ico" x="742" y="96" width="20" height="20"/>
+  <text class="h" x="780" y="111">Kafka cluster</text>
+  <text class="d" x="734" y="152">brokers and topics,</text>
+  <text class="d" x="734" y="170">unchanged</text>
+
+  <!-- admin -->
+  <rect class="card" x="236" y="268" width="448" height="80" rx="16"/>
+  <rect class="tile" x="254" y="282" width="36" height="36" rx="10"/>
+  <use href="#i-sliders" class="ico" x="262" y="290" width="20" height="20"/>
+  <text class="h" x="302" y="297">Admin API and MCP</text>
+  <text class="d" x="302" y="315">management of the gateway</text>
+  <text class="d" x="302" y="333">MCP: optional module, off by default</text>
+  <rect class="pill" x="606" y="290" width="60" height="20" rx="6"/>
+  <text class="pill-t" x="636" y="304" text-anchor="middle">:8080</text>
+
+  <!-- studio -->
+  <rect class="card" x="24" y="268" width="180" height="80" rx="16"/>
+  <rect class="tile" x="42" y="282" width="36" height="36" rx="10"/>
+  <use href="#i-dash" class="ico" x="50" y="290" width="20" height="20"/>
+  <text class="h" x="88" y="297">kawa studio</text>
+  <text class="d" x="88" y="315">and MCP clients</text>
+
+  <!-- flows -->
+  <path class="flow-v" d="M208,123 H232" marker-end="url(#av)"/>
+  <path class="flow-v" d="M232,143 H208" marker-end="url(#av)"/>
+  <path class="flow-v" d="M688,123 H712" marker-end="url(#av)"/>
+  <path class="flow-v" d="M712,143 H688" marker-end="url(#av)"/>
+  <path class="flow" d="M208,300 H232" marker-end="url(#a)"/>
+  <path class="flow" d="M460,266 V236" marker-end="url(#a)"/>
+</svg>

@@ -25,6 +25,12 @@ jobs:
           cache: maven
       - name: Build with Maven
         run: ./mvnw -B -ntp verify
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: kawa-coverage/target/site/jacoco-aggregate/jacoco.xml
+          fail_ci_if_error: false
 
   # Pull requests: make sure the Dockerfile still builds (amd64 only, nothing pushed).
   # Pushes to main: publish ghcr.io/kawa-platform/kawa-gateway:edge for both architectures.

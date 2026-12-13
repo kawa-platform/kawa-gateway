@@ -72,6 +72,7 @@ reads with a group-less, non-committing consumer per session); `kawa-http-admin`
 core/config/governance/broker/virtual-topic; `kawa-mcp` depends on http-admin; `kawa-server` assembles the runtime modules; and
 `kawa-integration-tests` depends on `kawa-server`. `kawa-test-support` is consumed with `test` scope only; it may
 depend on production modules such as `kawa-config` or `kawa-broker` (for `FakeBrokerAdmin`), but never on a module that uses it.
+`kawa-coverage` (pom only) depends on every production module and `kawa-integration-tests`; it only builds the aggregate JaCoCo report.
 `kawa-broker`'s own tests must not use `kawa-test-support`, or the two would form a cycle.
 
 - `kawa-config`: `BootstrapConfig` (the startup YAML, loaded by `ConfigLoader`, which rejects unknown keys and
