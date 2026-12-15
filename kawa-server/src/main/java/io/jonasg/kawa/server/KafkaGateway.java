@@ -33,7 +33,17 @@ import io.jonasg.kawa.virtualtopic.filter.CachingAvroSchemaResolver;
 import io.jonasg.kawa.virtualtopic.filter.CachingAvroSubjectResolver;
 import io.jonasg.kawa.virtualtopic.filter.SchemaRegistries;
 import io.jonasg.kawa.virtualtopic.filter.SchemaRegistryAvroSchemaResolver;
+import io.jonasg.kawa.http.metrics.MetricsRoutes;
+import io.micrometer.core.instrument.binder.jvm.ClassLoaderMetrics;
+import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics;
+import io.micrometer.core.instrument.binder.jvm.JvmMemoryMetrics;
+import io.micrometer.core.instrument.binder.jvm.JvmThreadMetrics;
+import io.micrometer.core.instrument.binder.system.FileDescriptorMetrics;
+import io.micrometer.core.instrument.binder.system.ProcessorMetrics;
+import io.micrometer.core.instrument.binder.system.UptimeMetrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,6 +81,8 @@ public final class KafkaGateway implements Gateway {
     private DynamicGatewayState dynamicState;
     private final List<KafkaListener> listeners = new ArrayList<>();
     private ClusterConnections connections;
+    private @Nullable PrometheusMeterRegistry prometheus;
+    private @Nullable JvmGcMetrics gcMetrics;
     private @Nullable HealthServer health;
     private @Nullable AdminSurface admin;
     private KafkaBrokerAdmin topicDescriber;
@@ -138,7 +150,7 @@ public final class KafkaGateway implements Gateway {
         SchemaRegistries schemaRegistries = schemaRegistries(clusterCfg);
 
         // Shared infrastructure
-        metrics = new GatewayMetrics(new SimpleMeterRegistry());
+        metrics = new GatewayMetrics(config.metrics().enabled() ? prometheusRegistry() : new SimpleMeterRegistry());
         var kawaApiRegistry = KafkaApiRegistry.create();
         codec = new KafkaBodyCodec(kawaApiRegistry);
         apiVersionsBuilder = new ApiVersionsResponseBuilder(SupportedVersions.from(kawaApiRegistry));
@@ -166,6 +178,9 @@ public final class KafkaGateway implements Gateway {
         // /health/ready answers 503 while the gateway starts. The admin server takes this port over when enabled.
         var healthProbe = new GatewayHealth(listener, dynamicState, cache);
         var healthServer = new HealthServer(config.admin().host(), config.admin().port(), healthProbe);
+        if (prometheus != null) {
+            MetricsRoutes.register(healthServer.router(), prometheus::scrape);
+        }
         healthServer.start();
         health = healthServer;
 
@@ -198,6 +213,9 @@ public final class KafkaGateway implements Gateway {
             healthServer.stop();
             admin = new AdminSurface(config.admin(), dynamicState, cache, connections.metadataClient(), bootstrapServers,
                     brokerSecurity, authenticationProviders, healthProbe, schemaRegistries);
+            if (prometheus != null) {
+                MetricsRoutes.register(admin.router(), prometheus::scrape);
+            }
             admin.start();
         }
         running = true;
@@ -233,6 +251,29 @@ public final class KafkaGateway implements Gateway {
         if (schemaRegistryClient != null) {
             schemaRegistryClient.close();
         }
+        if (gcMetrics != null) {
+            gcMetrics.close();
+            gcMetrics = null;
+        }
+        if (prometheus != null) {
+            prometheus.close();
+            prometheus = null;
+        }
+    }
+
+    /// The Prometheus registry behind `/metrics`, with the JVM and process meters bound.
+    private PrometheusMeterRegistry prometheusRegistry() {
+        var registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        new JvmMemoryMetrics().bindTo(registry);
+        new JvmThreadMetrics().bindTo(registry);
+        new ClassLoaderMetrics().bindTo(registry);
+        new ProcessorMetrics().bindTo(registry);
+        new FileDescriptorMetrics().bindTo(registry);
+        new UptimeMetrics().bindTo(registry);
+        gcMetrics = new JvmGcMetrics();
+        gcMetrics.bindTo(registry);
+        prometheus = registry;
+        return registry;
     }
 
     public int boundPort() {

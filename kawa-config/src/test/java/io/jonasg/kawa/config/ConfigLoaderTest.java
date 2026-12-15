@@ -71,6 +71,33 @@ class ConfigLoaderTest {
     }
 
     @Test
+    void enablesMetricsByDefault() {
+        // when
+        BootstrapConfig config = loader.loadFromYaml("listeners:\n  - port: 9092\n");
+
+        // then
+        assertThat(config.metrics().enabled())
+                .withFailMessage(() -> "Metrics were not enabled although the config has no 'metrics' section")
+                .isTrue();
+    }
+
+    @Test
+    void loadsMetricsSwitchedOff() {
+        // when
+        BootstrapConfig config = loader.loadFromYaml("""
+                metrics:
+                  enabled: false
+                listeners:
+                  - port: 9092
+                """);
+
+        // then
+        assertThat(config.metrics().enabled())
+                .withFailMessage(() -> "'metrics.enabled: false' was not loaded")
+                .isFalse();
+    }
+
+    @Test
     void rejectsUnknownKeys() {
         assertThatThrownBy(() -> loader.loadFromYaml("""
                 listener:
