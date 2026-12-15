@@ -21,6 +21,7 @@ public final class KafkaServerInitializer extends ChannelInitializer<SocketChann
 
     private final DispatcherHolder dispatcherHolder;
     private final GatewayMetrics metrics;
+    private final ByteCountHandler byteCount;
     private final KafkaBodyCodec codec;
     private final SecurityProtocol securityProtocol;
     private final @Nullable ListenerTls tls;
@@ -37,6 +38,7 @@ public final class KafkaServerInitializer extends ChannelInitializer<SocketChann
         this.listenerName = listenerName;
         this.dispatcherHolder = dispatcherHolder;
         this.metrics = metrics;
+        this.byteCount = new ByteCountHandler(metrics);
         this.codec = codec;
         this.securityProtocol = securityProtocol;
         this.tls = tls;
@@ -50,6 +52,7 @@ public final class KafkaServerInitializer extends ChannelInitializer<SocketChann
             return;
         }
         var session = new ClientSession(ch, securityProtocol, listenerName);
+        ch.pipeline().addLast("bytes", byteCount);
         if (tls != null) {
             var sslHandler = tls.newHandler(ch.alloc());
             ch.pipeline().addLast("tls", sslHandler);

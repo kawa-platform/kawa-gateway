@@ -8,6 +8,7 @@ import io.jonasg.kawa.http.AdminServices;
 import io.jonasg.kawa.http.authentication.AuthenticationProviderRegistry;
 import io.jonasg.kawa.http.health.HealthProbe;
 import io.jonasg.kawa.http.health.HealthRoutes;
+import io.jonasg.kawa.http.web.Router;
 import io.jonasg.kawa.broker.KafkaBrokerAdmin;
 import io.jonasg.kawa.broker.KafkaRecordReader;
 import io.jonasg.kawa.mcp.KawaMcpServer;
@@ -36,6 +37,11 @@ public final class AdminSurface implements AutoCloseable {
         HealthRoutes.register(server.router(), health);
         mcp = new KawaMcpServer(server.router(), services, config.cors(),
                 new KafkaRecordReader(bootstrapServers, brokerSecurity), schemaRegistries);
+    }
+
+    /// The routes served, for registering more before [#start()].
+    public Router router() {
+        return server.router();
     }
 
     public void start() throws InterruptedException {

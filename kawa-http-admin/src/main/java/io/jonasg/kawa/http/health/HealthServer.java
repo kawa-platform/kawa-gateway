@@ -9,12 +9,17 @@ import java.util.Optional;
 /// routes are public, so the authentication provider is never consulted and admits nobody.
 public final class HealthServer implements AutoCloseable {
 
+    private final Router router = new Router();
     private final NettyHttpServer http;
 
     public HealthServer(String host, int port, HealthProbe probe) {
-        var router = new Router();
         HealthRoutes.register(router, probe);
         this.http = new NettyHttpServer(host, port, router, null, request -> Optional.empty());
+    }
+
+    /// The routes served, for registering more before [#start()].
+    public Router router() {
+        return router;
     }
 
     public void start() throws InterruptedException {
