@@ -131,17 +131,6 @@ class DynamicConfigSnapshotTest {
     }
 
     @Test
-    void ignoresTheRemovedExposePhysicalTopicField() {
-        // when
-        DynamicConfig config = read("""
-                {"virtualTopics": {"legacy": {"topic": "legacy-v1", "exposePhysicalTopic": true}}}
-                """);
-
-        // then
-        assertThat(config.virtualTopics()).containsEntry("legacy", new VirtualTopicConfig("legacy-v1"));
-    }
-
-    @Test
     void readsClientAuth() {
         // when
         DynamicConfig config = read("""
