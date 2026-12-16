@@ -453,18 +453,18 @@ class PatchTopicSliceTest extends AdminHttpSliceTestBase {
     }
 
     @Test
-    void refusesPatchDeclaringExposePhysicalTopic() throws Exception {
+    void refusesPatchWithAnUnknownProperty() throws Exception {
         // given
         repository = new FakeDynamicConfigRepository(DynamicConfig.empty()
                 .upsertVirtualTopic("orders", new VirtualTopicConfig("orders-v1")));
         startServer();
 
         // when
-        var response = send("PATCH", "/topics/orders", "{\"exposePhysicalTopic\":true}");
+        var response = send("PATCH", "/topics/orders", "{\"replicas\":3}");
 
         // then
         assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(response.body()).contains("exposePhysicalTopic");
+        assertThat(response.body()).contains("replicas");
         assertThat(repository.getActiveConfig().virtualTopics())
                 .containsEntry("orders", new VirtualTopicConfig("orders-v1"));
     }

@@ -148,8 +148,7 @@ class TopicsAdminApiIT extends AdminHTTPTestSupport {
         // then - the resulting configuration is returned and applied to the gateway
         assertThat(updateResp.statusCode()).isEqualTo(200);
         assertThat(updateResp.body())
-                .contains("\"topic\":\"audit-v2\"")
-                .doesNotContain("exposePhysicalTopic");
+                .contains("\"topic\":\"audit-v2\"");
         HttpResponse<String> list = httpExec(reqBuilder("/topics").GET().build());
         assertThat(list.body()).contains("\"type\":\"virtual\"", "\"name\":\"eu-audit\"");
         assertThat(list.body()).doesNotContain("\"name\":\"audit\"");

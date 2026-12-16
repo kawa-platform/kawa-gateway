@@ -1709,38 +1709,38 @@ class TopicSliceTest extends AdminHttpSliceTestBase {
     }
 
     @Test
-    void refusesPutOfAVirtualTopicDeclaringExposePhysicalTopic() throws Exception {
+    void refusesPutOfAVirtualTopicWithAnUnknownProperty() throws Exception {
         // given
         startServer();
 
         // when
         var putTopicResp = send("PUT", "/topics/orders.public", """
-                {"type": "virtual", "topic": "orders", "exposePhysicalTopic": true}
+                {"type": "virtual", "topic": "orders", "replicas": 3}
                 """);
 
         // then
         assertThat(putTopicResp).hasStatusCode(400);
-        assertThat(putTopicResp.body()).contains("exposePhysicalTopic");
+        assertThat(putTopicResp.body()).contains("replicas");
         assertThat(repository.getActiveConfig().virtualTopics())
-                .withFailMessage(() -> "A virtual topic declaring exposePhysicalTopic was persisted")
+                .withFailMessage(() -> "A virtual topic with an unknown property was persisted")
                 .doesNotContainKey("orders.public");
     }
 
     @Test
-    void refusesPostOfAVirtualTopicDeclaringExposePhysicalTopic() throws Exception {
+    void refusesPostOfAVirtualTopicWithAnUnknownProperty() throws Exception {
         // given
         startServer();
 
         // when
         var createTopicResp = send("POST", "/topics", """
-                {"type": "virtual", "name": "orders.public", "topic": "orders", "exposePhysicalTopic": false}
+                {"type": "virtual", "name": "orders.public", "topic": "orders", "replicas": 3}
                 """);
 
         // then
         assertThat(createTopicResp).hasStatusCode(400);
-        assertThat(createTopicResp.body()).contains("exposePhysicalTopic");
+        assertThat(createTopicResp.body()).contains("replicas");
         assertThat(repository.getActiveConfig().virtualTopics())
-                .withFailMessage(() -> "A virtual topic declaring exposePhysicalTopic was persisted")
+                .withFailMessage(() -> "A virtual topic with an unknown property was persisted")
                 .doesNotContainKey("orders.public");
     }
 }
