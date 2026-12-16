@@ -39,7 +39,7 @@ public record BootstrapConfig(
 
     public BootstrapConfig {
         if (metrics == null) {
-            metrics = new MetricsConfig(null);
+            metrics = new MetricsConfig(null, null, null);
         }
         if (listeners == null) {
             listeners = List.of(new ListenerConfig(null, 9092));
@@ -55,6 +55,10 @@ public record BootstrapConfig(
         }
         if (configTopic == null) {
             configTopic = "__kawa";
+        }
+        if (metrics.host() != null && (metrics.port() == null || metrics.port().equals(admin.port()))) {
+            throw new IllegalArgumentException(
+                    "metrics.host needs a metrics.port that differs from admin.port");
         }
         validateNames(listeners);
         if (listeners.size() == 1 && advertised != null && listeners.getFirst().advertised() == null) {

@@ -28,7 +28,7 @@ abstract class MetricsEnabledTestSupport extends MetricsTestSupport {
         produceAndFetch();
 
         // when
-        var response = get("/metrics");
+        var response = getMetrics("/metrics");
 
         // then
         assertThat(response).hasStatusCode(200);
@@ -91,7 +91,7 @@ abstract class MetricsEnabledTestSupport extends MetricsTestSupport {
         awaitReady();
 
         // when
-        var response = get("/metrics");
+        var response = getMetrics("/metrics");
 
         // then
         assertThat(response).hasStatusCode(200);
