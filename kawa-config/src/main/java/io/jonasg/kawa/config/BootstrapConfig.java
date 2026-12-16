@@ -17,15 +17,30 @@ import java.util.Map;
 /// @param auth        how the gateway authenticates to the brokers
 /// @param admin       admin HTTP listener configuration
 /// @param configTopic the topic that holds the dynamic gateway config (defaults to `__kawa`)
+/// @param metrics     the Prometheus `/metrics` endpoint (on by default)
 public record BootstrapConfig(
         List<ListenerConfig> listeners,
         Map<String, ClusterConfig> clusters,
         AdvertisedListener advertised,
         Auth auth,
         AdminConfig admin,
-        String configTopic) {
+        String configTopic,
+        MetricsConfig metrics) {
+
+    public BootstrapConfig(
+            List<ListenerConfig> listeners,
+            Map<String, ClusterConfig> clusters,
+            AdvertisedListener advertised,
+            Auth auth,
+            AdminConfig admin,
+            String configTopic) {
+        this(listeners, clusters, advertised, auth, admin, configTopic, null);
+    }
 
     public BootstrapConfig {
+        if (metrics == null) {
+            metrics = new MetricsConfig(null, null, null);
+        }
         if (listeners == null) {
             listeners = List.of(new ListenerConfig(null, 9092));
         }
@@ -40,6 +55,10 @@ public record BootstrapConfig(
         }
         if (configTopic == null) {
             configTopic = "__kawa";
+        }
+        if (metrics.host() != null && (metrics.port() == null || metrics.port().equals(admin.port()))) {
+            throw new IllegalArgumentException(
+                    "metrics.host needs a metrics.port that differs from admin.port");
         }
         validateNames(listeners);
         if (listeners.size() == 1 && advertised != null && listeners.getFirst().advertised() == null) {
