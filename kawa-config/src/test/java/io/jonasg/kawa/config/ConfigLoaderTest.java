@@ -98,6 +98,69 @@ class ConfigLoaderTest {
     }
 
     @Test
+    void leavesMetricsPortAndHostUnsetByDefault() {
+        // when
+        BootstrapConfig config = loader.loadFromYaml("listeners:\n  - port: 9092\n");
+
+        // then
+        assertThat(config.metrics().port())
+                .withFailMessage(() -> "'metrics.port' was set although the config has no 'metrics' section")
+                .isNull();
+        assertThat(config.metrics().host())
+                .withFailMessage(() -> "'metrics.host' was set although the config has no 'metrics' section")
+                .isNull();
+    }
+
+    @Test
+    void loadsMetricsPortAndHost() {
+        // when
+        BootstrapConfig config = loader.loadFromYaml("""
+                admin:
+                  port: 8081
+                metrics:
+                  port: 9404
+                  host: 127.0.0.1
+                listeners:
+                  - port: 9092
+                """);
+
+        // then
+        assertThat(config.metrics().port())
+                .withFailMessage(() -> "'metrics.port: 9404' was not loaded")
+                .isEqualTo(9404);
+        assertThat(config.metrics().host())
+                .withFailMessage(() -> "'metrics.host: 127.0.0.1' was not loaded")
+                .isEqualTo("127.0.0.1");
+    }
+
+    @Test
+    void rejectsMetricsHostWithoutMetricsPort() {
+        assertThatThrownBy(() -> loader.loadFromYaml("""
+                metrics:
+                  host: 127.0.0.1
+                listeners:
+                  - port: 9092
+                """))
+                .withFailMessage(() -> "'metrics.host' without 'metrics.port' was not rejected")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void rejectsMetricsHostWhenMetricsPortEqualsAdminPort() {
+        assertThatThrownBy(() -> loader.loadFromYaml("""
+                admin:
+                  port: 8081
+                metrics:
+                  port: 8081
+                  host: 127.0.0.1
+                listeners:
+                  - port: 9092
+                """))
+                .withFailMessage(() -> "'metrics.host' with 'metrics.port' equal to 'admin.port' was not rejected")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void rejectsUnknownKeys() {
         assertThatThrownBy(() -> loader.loadFromYaml("""
                 listener:

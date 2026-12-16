@@ -6,7 +6,10 @@ import io.jonasg.kawa.config.ListenerConfig;
 import org.apache.kafka.clients.admin.NewTopic;
 
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -27,6 +30,7 @@ abstract class MetricsTestSupport extends GatewayTestSupport {
     protected static final String TOPIC = "metrics-it";
 
     private final int adminPort = freePort();
+    private final int metricsPort = freePort();
     private final HttpClient http = HttpClient.newHttpClient();
 
     /// Whether the admin API is enabled; when not, a health-only server holds the admin port.
@@ -34,6 +38,12 @@ abstract class MetricsTestSupport extends GatewayTestSupport {
 
     /// The value of `metrics.enabled` in the bootstrap YAML.
     protected abstract boolean metricsEnabled();
+
+    /// Whether `metrics.port` (and `metrics.host`) is set to a port of its own, other than the admin port; by default
+    /// `/metrics` is served on the admin port.
+    protected boolean ownMetricsPort() {
+        return false;
+    }
 
     @Override
     protected BootstrapConfig bootstrapConfig(ListenerConfig listener) {
@@ -64,8 +74,9 @@ abstract class MetricsTestSupport extends GatewayTestSupport {
                       redirectUris: "http://localhost:5173/admin/auth/callback"
                 metrics:
                   enabled: %b
-                """.formatted(listener.host(), listener.port(), brokerBootstrap, CONFIG_TOPIC,
-                adminEnabled(), adminPort, adminPort, metricsEnabled()));
+                %s""".formatted(listener.host(), listener.port(), brokerBootstrap, CONFIG_TOPIC,
+                adminEnabled(), adminPort, adminPort, metricsEnabled(),
+                ownMetricsPort() ? "  host: 127.0.0.1\n  port: " + metricsPort + "\n" : ""));
     }
 
     @Override
@@ -75,7 +86,29 @@ abstract class MetricsTestSupport extends GatewayTestSupport {
 
     /// A GET on the admin port without credentials.
     protected HttpResponse<String> get(String path) throws Exception {
-        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + adminPort + path)).GET().build(),
+        return get(adminPort, path);
+    }
+
+    /// A GET without credentials where a scraper looks for `/metrics`: the metrics port when the gateway has one
+    /// of its own, else the admin port.
+    protected HttpResponse<String> getMetrics(String path) throws Exception {
+        return get(ownMetricsPort() ? metricsPort : adminPort, path);
+    }
+
+    /// Whether a TCP connection to the metrics port is refused.
+    protected boolean metricsPortRefusesConnections() {
+        try (var socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", metricsPort), 2000);
+            return false;
+        } catch (ConnectException e) {
+            return true;
+        } catch (IOException e) {
+            throw new IllegalStateException("unexpected failure probing the metrics port", e);
+        }
+    }
+
+    private HttpResponse<String> get(int port, String path) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
     }
 
@@ -89,7 +122,7 @@ abstract class MetricsTestSupport extends GatewayTestSupport {
 
     /// Scrapes `/metrics` without credentials and parses the Prometheus text.
     protected Scrape scrape() throws Exception {
-        var response = get("/metrics");
+        var response = getMetrics("/metrics");
         assertThat(response).hasStatusCode(200);
         return new Scrape(response.body());
     }

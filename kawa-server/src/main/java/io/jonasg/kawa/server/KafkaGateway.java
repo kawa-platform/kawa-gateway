@@ -34,6 +34,7 @@ import io.jonasg.kawa.virtualtopic.filter.CachingAvroSubjectResolver;
 import io.jonasg.kawa.virtualtopic.filter.SchemaRegistries;
 import io.jonasg.kawa.virtualtopic.filter.SchemaRegistryAvroSchemaResolver;
 import io.jonasg.kawa.http.metrics.MetricsRoutes;
+import io.jonasg.kawa.http.metrics.MetricsServer;
 import io.micrometer.core.instrument.binder.jvm.ClassLoaderMetrics;
 import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics;
 import io.micrometer.core.instrument.binder.jvm.JvmMemoryMetrics;
@@ -84,6 +85,7 @@ public final class KafkaGateway implements Gateway {
     private @Nullable PrometheusMeterRegistry prometheus;
     private @Nullable JvmGcMetrics gcMetrics;
     private @Nullable HealthServer health;
+    private @Nullable MetricsServer metricsServer;
     private @Nullable AdminSurface admin;
     private KafkaBrokerAdmin topicDescriber;
     private @Nullable HttpClient schemaRegistryClient;
@@ -178,11 +180,19 @@ public final class KafkaGateway implements Gateway {
         // /health/ready answers 503 while the gateway starts. The admin server takes this port over when enabled.
         var healthProbe = new GatewayHealth(listener, dynamicState, cache);
         var healthServer = new HealthServer(config.admin().host(), config.admin().port(), healthProbe);
-        if (prometheus != null) {
+        // /metrics goes on the admin port unless metrics.port names a port of its own
+        var metricsConfig = config.metrics();
+        boolean ownMetricsPort = metricsConfig.port() != null && !metricsConfig.port().equals(config.admin().port());
+        if (prometheus != null && !ownMetricsPort) {
             MetricsRoutes.register(healthServer.router(), prometheus::scrape);
         }
         healthServer.start();
         health = healthServer;
+        if (prometheus != null && ownMetricsPort) {
+            var host = metricsConfig.host() != null ? metricsConfig.host() : config.admin().host();
+            metricsServer = new MetricsServer(host, metricsConfig.port(), prometheus::scrape);
+            metricsServer.start();
+        }
 
         // Interceptor pipeline, built before the config load so every applied snapshot switches its modules
         topicDescriber = new KafkaBrokerAdmin(bootstrapServers, brokerSecurity);
@@ -213,7 +223,7 @@ public final class KafkaGateway implements Gateway {
             healthServer.stop();
             admin = new AdminSurface(config.admin(), dynamicState, cache, connections.metadataClient(), bootstrapServers,
                     brokerSecurity, authenticationProviders, healthProbe, schemaRegistries);
-            if (prometheus != null) {
+            if (prometheus != null && !ownMetricsPort) {
                 MetricsRoutes.register(admin.router(), prometheus::scrape);
             }
             admin.start();
@@ -233,6 +243,10 @@ public final class KafkaGateway implements Gateway {
     private void closeComponents() {
         if (health != null) {
             health.close();
+        }
+        if (metricsServer != null) {
+            metricsServer.close();
+            metricsServer = null;
         }
         if (admin != null) {
             admin.close();
