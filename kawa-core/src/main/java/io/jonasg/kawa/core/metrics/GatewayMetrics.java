@@ -28,10 +28,10 @@ public final class GatewayMetrics {
 
     public GatewayMetrics(MeterRegistry registry) {
         this.registry = registry;
-        registry.gauge("gateway.connections.client.active", activeClientConnections);
-        registry.gauge("gateway.connections.broker.active", activeBrokerConnections);
-        bytesIn = registry.counter("gateway.bytes.in");
-        bytesOut = registry.counter("gateway.bytes.out");
+        registry.gauge("kawa.connections.client.active", activeClientConnections);
+        registry.gauge("kawa.connections.broker.active", activeBrokerConnections);
+        bytesIn = registry.counter("kawa.client.received.bytes");
+        bytesOut = registry.counter("kawa.client.sent.bytes");
     }
 
     /// The registry the gateway's meters live in. A meter any module registers here is exposed
@@ -44,14 +44,14 @@ public final class GatewayMetrics {
             String api,
             String result
     ) {
-        counter(requests, "gateway.requests.total", api, result).increment();
+        counter(requests, "kawa.requests", api, result).increment();
     }
 
     public void response(
             String api,
             String result
     ) {
-        counter(responses, "gateway.responses.total", api, result).increment();
+        counter(responses, "kawa.responses", api, result).increment();
     }
 
     public void recordLatency(
@@ -60,7 +60,7 @@ public final class GatewayMetrics {
     ) {
         Timer timer = latencies.get(api);
         if (timer == null) {
-            timer = latencies.computeIfAbsent(api, a -> Timer.builder("gateway.request.latency")
+            timer = latencies.computeIfAbsent(api, a -> Timer.builder("kawa.request.duration")
                     .tag("api", a)
                     .publishPercentileHistogram()
                     .minimumExpectedValue(Duration.ofNanos(100_000))

@@ -38,16 +38,16 @@ abstract class MetricsEnabledTestSupport extends MetricsTestSupport {
         eventually(() -> {
             var scrape = scrape();
             for (String meter : List.of(
-                    "gateway_requests_total",
-                    "gateway_responses_total",
-                    "gateway_request_latency_seconds_bucket",
-                    "gateway_request_latency_seconds_count",
-                    "gateway_request_latency_seconds_sum",
-                    "gateway_request_latency_seconds_max",
-                    "gateway_connections_client_active",
-                    "gateway_connections_broker_active",
-                    "gateway_bytes_in_total",
-                    "gateway_bytes_out_total",
+                    "kawa_requests_total",
+                    "kawa_responses_total",
+                    "kawa_request_duration_seconds_bucket",
+                    "kawa_request_duration_seconds_count",
+                    "kawa_request_duration_seconds_sum",
+                    "kawa_request_duration_seconds_max",
+                    "kawa_connections_client_active",
+                    "kawa_connections_broker_active",
+                    "kawa_client_received_bytes_total",
+                    "kawa_client_sent_bytes_total",
                     "jvm_memory_used_bytes")) {
                 assertThat(scrape.has(meter))
                         .withFailMessage(() -> "The scrape has no '" + meter + "' meter:\n" + response.body())
@@ -69,19 +69,19 @@ abstract class MetricsEnabledTestSupport extends MetricsTestSupport {
         eventually(() -> {
             var after = scrape();
             for (String api : List.of("Produce", "Fetch")) {
-                assertThat(after.sum("gateway_requests_total", "api", api))
+                assertThat(after.sum("kawa_requests_total", "api", api))
                         .withFailMessage(() -> api + " requests were not counted between the two scrapes")
-                        .isGreaterThan(before.sum("gateway_requests_total", "api", api));
-                assertThat(after.sum("gateway_request_latency_seconds_count", "api", api))
+                        .isGreaterThan(before.sum("kawa_requests_total", "api", api));
+                assertThat(after.sum("kawa_request_duration_seconds_count", "api", api))
                         .withFailMessage(() -> api + " latencies were not recorded between the two scrapes")
-                        .isGreaterThan(before.sum("gateway_request_latency_seconds_count", "api", api));
+                        .isGreaterThan(before.sum("kawa_request_duration_seconds_count", "api", api));
             }
-            assertThat(after.sum("gateway_bytes_in_total"))
+            assertThat(after.sum("kawa_client_received_bytes_total"))
                     .withFailMessage(() -> "Bytes received from clients were not counted between the two scrapes")
-                    .isGreaterThan(before.sum("gateway_bytes_in_total"));
-            assertThat(after.sum("gateway_bytes_out_total"))
+                    .isGreaterThan(before.sum("kawa_client_received_bytes_total"));
+            assertThat(after.sum("kawa_client_sent_bytes_total"))
                     .withFailMessage(() -> "Bytes sent to clients were not counted between the two scrapes")
-                    .isGreaterThan(before.sum("gateway_bytes_out_total"));
+                    .isGreaterThan(before.sum("kawa_client_sent_bytes_total"));
         });
     }
 
