@@ -11,9 +11,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class ConfigLoaderTest {
+class BootstrapConfigLoaderTest {
 
-    private final ConfigLoader loader = new ConfigLoader();
+    private final BootstrapConfigLoader loader = new BootstrapConfigLoader();
 
     @Test
     void loadsFullConfiguration() {

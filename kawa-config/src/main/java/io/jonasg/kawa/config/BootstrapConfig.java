@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /// The static bootstrap configuration, loaded once at startup from the `--config` YAML file by
-/// [ConfigLoader]. Everything that changes at runtime (client auth, RBAC, virtual topics,
+/// [BootstrapConfigLoader]. Everything that changes at runtime (client auth, RBAC, virtual topics,
 /// governance, admin users, modules) is [DynamicConfig] and lives in the config topic instead.
 ///
 /// @param listeners   client-facing listeners
@@ -39,7 +39,7 @@ public record BootstrapConfig(
 
     public BootstrapConfig {
         if (metrics == null) {
-            metrics = new MetricsConfig(null, null, null);
+            metrics = new MetricsConfig();
         }
         if (listeners == null) {
             listeners = List.of(new ListenerConfig(null, 9092));

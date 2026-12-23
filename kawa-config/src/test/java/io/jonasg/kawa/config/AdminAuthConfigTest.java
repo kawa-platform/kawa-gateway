@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AdminAuthConfigTest {
 
-    private final ConfigLoader loader = new ConfigLoader();
+    private final BootstrapConfigLoader loader = new BootstrapConfigLoader();
 
     @Test
     void defaultsToOAuth() {
