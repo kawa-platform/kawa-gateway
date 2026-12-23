@@ -14,7 +14,7 @@ import java.nio.file.Path;
 /// The file holds only bootstrap settings. Unknown keys fail the load, and so do dynamic sections
 /// such as `rbac`, `virtualTopics`, `governance` or `auth.clients`: those are [DynamicConfig],
 /// managed through the admin API and the config topic, and would otherwise be silently ignored.
-public final class ConfigLoader {
+public final class BootstrapConfigLoader {
 
     private final YAMLMapper mapper = YAMLMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)

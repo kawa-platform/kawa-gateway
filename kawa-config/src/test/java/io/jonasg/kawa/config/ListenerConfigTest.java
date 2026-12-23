@@ -16,7 +16,7 @@ class ListenerConfigTest {
     @TempDir
     Path dir;
 
-    private final ConfigLoader loader = new ConfigLoader();
+    private final BootstrapConfigLoader loader = new BootstrapConfigLoader();
 
     private StoreConfig store(String name) throws IOException {
         String location = Files.writeString(dir.resolve(name), "not read by these tests").toString();

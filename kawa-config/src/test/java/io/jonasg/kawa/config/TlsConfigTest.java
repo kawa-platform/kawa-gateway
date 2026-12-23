@@ -17,7 +17,7 @@ class TlsConfigTest {
     @TempDir
     Path dir;
 
-    private final ConfigLoader loader = new ConfigLoader();
+    private final BootstrapConfigLoader loader = new BootstrapConfigLoader();
 
     private String file(String name) throws IOException {
         return Files.writeString(dir.resolve(name), "not read by these tests").toString();

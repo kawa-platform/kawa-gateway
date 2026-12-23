@@ -75,7 +75,7 @@ depend on production modules such as `kawa-config` or `kawa-broker` (for `FakeBr
 `kawa-coverage` (pom only) depends on every production module and `kawa-integration-tests`; it only builds the aggregate JaCoCo report.
 `kawa-broker`'s own tests must not use `kawa-test-support`, or the two would form a cycle.
 
-- `kawa-config`: `BootstrapConfig` (the startup YAML, loaded by `ConfigLoader`, which rejects unknown keys and
+- `kawa-config`: `BootstrapConfig` (the startup YAML, loaded by `BootstrapConfigLoader`, which rejects unknown keys and
   dynamic sections) and `DynamicConfig` (the config-topic snapshot: client auth, RBAC, virtual topics, governance,
   admin users, modules, OAuth clients; changed through the admin API), plus `ResourceConfig`/`RbacConfig` (plain Jackson; no
   custom `ResourceType` deserializer).

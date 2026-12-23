@@ -1,7 +1,7 @@
 package io.jonasg.kawa.server;
 
 import io.jonasg.kawa.config.BootstrapConfig;
-import io.jonasg.kawa.config.ConfigLoader;
+import io.jonasg.kawa.config.BootstrapConfigLoader;
 import io.jonasg.kawa.server.plugin.PluginDirectory;
 import io.jonasg.kawa.server.plugin.PluginLoader;
 import org.slf4j.Logger;
@@ -25,7 +25,7 @@ public final class GatewayLauncher {
 
     static void main(String[] args) throws Exception {
         Path configPath = parseConfigPath(args);
-        BootstrapConfig bootstrap = new ConfigLoader().load(configPath);
+        BootstrapConfig bootstrap = new BootstrapConfigLoader().load(configPath);
         var pluginDirectory = PluginDirectory.resolve(args, System.getenv()).orElse(null);
         var plugins = new PluginLoader(GatewayLauncher.class.getClassLoader(), pluginDirectory).loadAll();
         var gateway = new KafkaGateway(bootstrap, plugins.authenticationProviders());

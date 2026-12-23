@@ -1,7 +1,7 @@
 package io.jonasg.kawa.it;
 
 import io.jonasg.kawa.config.BootstrapConfig;
-import io.jonasg.kawa.config.ConfigLoader;
+import io.jonasg.kawa.config.BootstrapConfigLoader;
 import io.jonasg.kawa.config.ListenerConfig;
 import org.apache.kafka.clients.admin.NewTopic;
 
@@ -47,7 +47,7 @@ abstract class MetricsTestSupport extends GatewayTestSupport {
 
     @Override
     protected BootstrapConfig bootstrapConfig(ListenerConfig listener) {
-        return new ConfigLoader().loadFromYaml("""
+        return new BootstrapConfigLoader().loadFromYaml("""
                 listeners:
                   - host: %s
                     port: %d
