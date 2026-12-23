@@ -154,6 +154,25 @@ class CelRecordPredicateTest {
     }
 
     @Test
+    void hasTestsHeaderPresence() {
+        // given
+        var filter = new VirtualTopicRecordFilter.EvaluatingRecordFilter(new CelFilterConfig("has(headers.tenant)"));
+        var withHeader = record(new SimpleRecord(
+                1000L, "k".getBytes(StandardCharsets.UTF_8), "v".getBytes(StandardCharsets.UTF_8),
+                new Header[]{new RecordHeader("tenant", "acme".getBytes(StandardCharsets.UTF_8))}));
+        var withoutHeader = record(new SimpleRecord(
+                1000L, "k".getBytes(StandardCharsets.UTF_8), "v".getBytes(StandardCharsets.UTF_8)));
+
+        // when / then
+        assertThat(matches(filter, withHeader))
+                .withFailMessage(() -> "Record with the header was not matched by has()")
+                .isTrue();
+        assertThat(matches(filter, withoutHeader))
+                .withFailMessage(() -> "Record without the header was not rejected by has()")
+                .isFalse();
+    }
+
+    @Test
     void invalidCelExpressionIsRejectedWhenFilterIsCreated() {
         // given a syntactically invalid CEL expression
         var config = new CelFilterConfig("headers.tenant ==");

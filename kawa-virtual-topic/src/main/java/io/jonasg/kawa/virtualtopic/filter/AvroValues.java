@@ -68,7 +68,7 @@ final class AvroValues {
     }
 
     /// An Avro record as a map of its fields.
-    static final class RecordMap extends AbstractMap<String, Object> {
+    static final class RecordMap extends AbstractMap<String, Object> implements CelObject<Object> {
 
         private final GenericRecord record;
 
@@ -118,7 +118,7 @@ final class AvroValues {
 
     /// An Avro map. The reader keys it by [Utf8] (or `String` for schemas with
     /// `avro.java.string: String`), so lookups try both.
-    static final class AvroMap extends AbstractMap<String, Object> {
+    static final class AvroMap extends AbstractMap<String, Object> implements CelObject<Object> {
 
         private final Map<?, ?> map;
 

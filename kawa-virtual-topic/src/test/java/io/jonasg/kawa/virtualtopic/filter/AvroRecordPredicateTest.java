@@ -170,6 +170,7 @@ class AvroRecordPredicateTest {
         var unknownField = avroFilter("value.discount == \"PROMO\"");
         var unknownMapKey = avroFilter("value.attributes.channel == \"web\"");
         var hasUnknown = avroFilter("has(value.discount)");
+        var hasUnknownMapKey = avroFilter("has(value.attributes.channel)");
         var hasKnown = avroFilter("has(value.status) && has(value.attributes.region)");
 
         // when / then
@@ -183,6 +184,9 @@ class AvroRecordPredicateTest {
                 .isFalse();
         assertThat(test(hasUnknown, order))
                 .withFailMessage(() -> "has() was true for a field absent from the schema")
+                .isFalse();
+        assertThat(test(hasUnknownMapKey, order))
+                .withFailMessage(() -> "has() was true for an absent map key")
                 .isFalse();
         assertThat(test(hasKnown, order))
                 .withFailMessage(() -> "has() was false for a schema field and a present map key")
