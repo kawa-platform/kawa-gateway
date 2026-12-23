@@ -27,11 +27,9 @@ import java.util.Map;
 /// per expression and shared.
 public final class RecordCel {
 
-    /// Heterogeneous numeric comparisons let `value.amount > 100` work whether the JSON number
-    /// decoded to a `Long` or a `Double`.
-    private static final CelOptions OPTIONS = CelOptions.current()
-            .enableHeterogeneousNumericComparisons(true)
-            .build();
+    /// Heterogeneous numeric comparisons, always on since cel-java 0.16, let `value.amount > 100`
+    /// work whether the JSON number decoded to a `Long` or a `Double`.
+    private static final CelOptions OPTIONS = CelOptions.current().build();
 
     private static final CelRuntime RUNTIME = CelRuntimeFactory.plannerRuntimeBuilder()
             .setOptions(OPTIONS)
@@ -112,7 +110,7 @@ public final class RecordCel {
 
     /// A map that returns `""` for absent keys, so header lookups in CEL expressions are
     /// falsy instead of erroring when a header is missing.
-    static final class DefaultingMap extends HashMap<String, String> {
+    static final class DefaultingMap extends HashMap<String, String> implements CelObject<String> {
 
         DefaultingMap(Map<String, String> headers) {
             super(headers);
