@@ -16,4 +16,9 @@ public record MetricsConfig(Boolean enabled, @Nullable Integer port, @Nullable S
             enabled = true;
         }
     }
+
+    /// No metrics section: enabled, on the admin port.
+    public MetricsConfig() {
+        this(null, null, null);
+    }
 }
