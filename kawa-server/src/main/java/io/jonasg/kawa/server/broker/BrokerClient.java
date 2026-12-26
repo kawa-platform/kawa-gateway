@@ -122,13 +122,19 @@ public final class BrokerClient {
             out.writeBytes(request.rawBody());
             request.rawBody().release();
         }
-        channel.writeAndFlush(out);
+        // The write completes on the broker's event loop; that is when the request is on the socket.
+        channel.writeAndFlush(out).addListener(future -> {
+            if (future.isSuccess()) {
+                pendingRequest.sentAt(System.nanoTime());
+            }
+        });
         metrics.request(request.apiName(), "forwarded");
         log.debug("Forwarded {} v{} (correlation {}) to broker {} on {}",
                 request.apiName(), request.apiVersion(), brokerCorrelationId, brokerId, connectedTo);
     }
 
     void handleBrokerResponse(ByteBuf frame) {
+        long receivedAtNanos = System.nanoTime();
         if (frame.readableBytes() < 4) {
             frame.release();
             return;
@@ -183,7 +189,11 @@ public final class BrokerClient {
         session.writeResponse(request.requestHeader().correlationId(), out);
         session.requestCompleted();
         metrics.response(response.apiName(), "ok");
-        metrics.recordLatency(request.apiName(), System.nanoTime() - request.context().receivedAtNanos());
+        long brokerNanos = request.brokerNanos(receivedAtNanos);
+        if (brokerNanos >= 0) {
+            metrics.recordForwardedLatency(request.apiName(),
+                    System.nanoTime() - request.context().receivedAtNanos(), brokerNanos);
+        }
     }
 
     /// Closes the connection on purpose, e.g. because its client disconnected: unlike a broker

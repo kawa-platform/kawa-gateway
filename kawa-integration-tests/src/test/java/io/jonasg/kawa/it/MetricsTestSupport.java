@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static io.jonasg.kawa.test.KawaAssertions.assertThat;
 
@@ -169,13 +170,30 @@ abstract class MetricsTestSupport extends GatewayTestSupport {
             return samples.stream().anyMatch(sample -> sample.name().equals(name));
         }
 
+        /// Whether any sample is named `name` with labels that include `labelName=labelValue`.
+        boolean has(String name, String labelName, String labelValue) {
+            return matching(name, labelName, labelValue).findAny().isPresent();
+        }
+
         /// The sum of the samples named `name` whose labels include `labelName=labelValue`.
         double sum(String name, String labelName, String labelValue) {
+            return matching(name, labelName, labelValue).mapToDouble(Sample::value).sum();
+        }
+
+        /// The finite `le` upper bounds of the histogram bucket samples named `name`.
+        List<Double> bucketBounds(String name) {
             return samples.stream()
                     .filter(sample -> sample.name().equals(name))
-                    .filter(sample -> labelValue.equalsIgnoreCase(sample.labels().get(labelName)))
-                    .mapToDouble(Sample::value)
-                    .sum();
+                    .map(sample -> sample.labels().get("le"))
+                    .filter(bound -> bound != null && !bound.equals("+Inf"))
+                    .map(Double::parseDouble)
+                    .toList();
+        }
+
+        private Stream<Sample> matching(String name, String labelName, String labelValue) {
+            return samples.stream()
+                    .filter(sample -> sample.name().equals(name))
+                    .filter(sample -> labelValue.equalsIgnoreCase(sample.labels().get(labelName)));
         }
 
         /// The sum of every sample named `name`.
