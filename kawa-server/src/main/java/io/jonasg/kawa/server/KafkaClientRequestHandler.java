@@ -75,15 +75,16 @@ public final class KafkaClientRequestHandler {
             ClientSession session,
             KafkaClientRequest request
     ) {
+        long dispatchedAtNanos = System.nanoTime();
         session.requestReceived(request.correlationId());
         if (session.usesSasl() && !session.isAuthenticated() && !isSaslBootstrap(request.apiKey())) {
             rejectUnauthenticated(session, request);
             return;
         }
         switch (request.apiKey()) {
-            case KafkaApiRegistry.API_VERSIONS -> handleApiVersions(session, request.header());
-            case KafkaApiRegistry.SASL_HANDSHAKE -> handleSaslHandshake(session, request);
-            case KafkaApiRegistry.SASL_AUTHENTICATE -> handleSaslAuthenticate(session, request)
+            case KafkaApiRegistry.API_VERSIONS -> handleApiVersions(session, request.header(), dispatchedAtNanos);
+            case KafkaApiRegistry.SASL_HANDSHAKE -> handleSaslHandshake(session, request, dispatchedAtNanos);
+            case KafkaApiRegistry.SASL_AUTHENTICATE -> handleSaslAuthenticate(session, request, dispatchedAtNanos)
                     .onSuccess(session::setPrincipal);
             default -> maybeIntercept(session, request);
         }
@@ -147,7 +148,7 @@ public final class KafkaClientRequestHandler {
     ) {
         pipeline.onRequest(context, request);
         if (context.isShortCircuited()) {
-            writeShortCircuit(session, request, context.shortCircuitResult());
+            writeShortCircuit(session, request, context.shortCircuitResult(), context.receivedAtNanos());
             return;
         }
         Route route = router.route(request);
@@ -160,7 +161,8 @@ public final class KafkaClientRequestHandler {
 
     private void handleApiVersions(
             ClientSession session,
-            KafkaHeader header
+            KafkaHeader header,
+            long dispatchedAtNanos
     ) {
         short requestVersion = header.apiVersion();
         var result = apiVersionsBuilder.build(requestVersion, metadataClient.brokerRanges());
@@ -172,6 +174,7 @@ public final class KafkaClientRequestHandler {
         responseHeaderCodec.encode(out, responseHeaderVersion, header.correlationId());
         codec.encodeResponse(result.responseVersion(), result.data(), out);
         session.writeResponse(header.correlationId(), out);
+        metrics.recordLocalLatency("ApiVersions", System.nanoTime() - dispatchedAtNanos);
         metrics.request("ApiVersions", "answered-locally");
         metrics.response("ApiVersions", "ok");
     }
@@ -181,7 +184,8 @@ public final class KafkaClientRequestHandler {
     /// trip. The response version mirrors the request version.
     private void handleSaslHandshake(
             ClientSession session,
-            KafkaClientRequest request
+            KafkaClientRequest request,
+            long dispatchedAtNanos
     ) {
         var data = (SaslHandshakeRequestData) request.body();
         log.info("SaslHandshake request from {}: mechanism={}", session, data.mechanism());
@@ -198,6 +202,7 @@ public final class KafkaClientRequestHandler {
         responseHeaderCodec.encode(out, responseHeaderVersion, request.correlationId());
         codec.encodeResponse(version, response, out);
         session.writeResponse(request.correlationId(), out);
+        metrics.recordLocalLatency("SaslHandshake", System.nanoTime() - dispatchedAtNanos);
         metrics.request("SaslHandshake", "answered-locally");
         metrics.response("SaslHandshake", "ok");
     }
@@ -206,7 +211,8 @@ public final class KafkaClientRequestHandler {
     /// gateway's own user directory.
     private AuthenticationResult handleSaslAuthenticate(
             ClientSession session,
-            KafkaClientRequest request
+            KafkaClientRequest request,
+            long dispatchedAtNanos
     ) {
         var requestData = (SaslAuthenticateRequestData) request.body();
 
@@ -227,6 +233,7 @@ public final class KafkaClientRequestHandler {
         responseHeaderCodec.encode(out, responseHeaderVersion, request.correlationId());
         codec.encodeResponse(version, response, out);
         session.writeResponse(request.correlationId(), out);
+        metrics.recordLocalLatency("SaslAuthenticate", System.nanoTime() - dispatchedAtNanos);
         metrics.request("SaslAuthenticate", "answered-locally");
         metrics.response("SaslAuthenticate", result instanceof AuthenticationResult.Failure ? "error" : "ok");
         return result;
@@ -235,7 +242,8 @@ public final class KafkaClientRequestHandler {
     private void writeShortCircuit(
             ClientSession session,
             KafkaClientRequest request,
-            ShortCircuitResult result
+            ShortCircuitResult result,
+            long receivedAtNanos
     ) {
         short responseHeaderVersion = KafkaHeader.of(
                         result.apiKey(), result.apiVersion(), request.correlationId(), null)
@@ -245,6 +253,7 @@ public final class KafkaClientRequestHandler {
         responseHeaderCodec.encode(out, responseHeaderVersion, request.correlationId());
         codec.encodeResponse(result.apiVersion(), result.body(), out);
         session.writeResponse(request.correlationId(), out);
+        metrics.recordLocalLatency(request.apiName(), System.nanoTime() - receivedAtNanos);
         metrics.request(request.apiName(), "short-circuited");
         metrics.response(request.apiName(), "ok");
     }

@@ -14,6 +14,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 /// and by interceptors.
 public final class GatewayMetrics {
 
+    private static final Duration TOTAL_MIN = Duration.ofNanos(100_000);
+    private static final Duration TOTAL_MAX = Duration.ofSeconds(10);
+    private static final Duration GATEWAY_MIN = Duration.ofNanos(1_000);
+    private static final Duration GATEWAY_MAX = Duration.ofSeconds(1);
+
     private final MeterRegistry registry;
     private final AtomicInteger activeClientConnections = new AtomicInteger();
     private final AtomicInteger activeBrokerConnections = new AtomicInteger();
@@ -24,7 +29,9 @@ public final class GatewayMetrics {
     // fixed results), so they are cached to keep `registry.counter(name, tags...)` off the hot path.
     private final Map<String, Map<String, Counter>> requests = new ConcurrentHashMap<>();
     private final Map<String, Map<String, Counter>> responses = new ConcurrentHashMap<>();
-    private final Map<String, Timer> latencies = new ConcurrentHashMap<>();
+    private final Map<String, Timer> totalLatencies = new ConcurrentHashMap<>();
+    private final Map<String, Timer> brokerLatencies = new ConcurrentHashMap<>();
+    private final Map<String, Timer> gatewayLatencies = new ConcurrentHashMap<>();
 
     public GatewayMetrics(MeterRegistry registry) {
         this.registry = registry;
@@ -54,20 +61,49 @@ public final class GatewayMetrics {
         counter(responses, "kawa.responses", api, result).increment();
     }
 
-    public void recordLatency(
+    /// Records the latency of a request forwarded to a broker: `totalNanos` is what the client waited,
+    /// `brokerNanos` the part spent between the broker socket and the broker's response. The gateway's
+    /// own share is the difference, recorded per request as its own observation.
+    public void recordForwardedLatency(
+            String api,
+            long totalNanos,
+            long brokerNanos
+    ) {
+        timer(totalLatencies, "kawa.request.duration", api, TOTAL_MIN, TOTAL_MAX).record(totalNanos, TimeUnit.NANOSECONDS);
+        timer(brokerLatencies, "kawa.request.broker.duration", api, TOTAL_MIN, TOTAL_MAX)
+                .record(brokerNanos, TimeUnit.NANOSECONDS);
+        timer(gatewayLatencies, "kawa.request.gateway.duration", api, GATEWAY_MIN, GATEWAY_MAX)
+                .record(Math.max(0, totalNanos - brokerNanos), TimeUnit.NANOSECONDS);
+    }
+
+    /// Records the latency of a request the gateway answered without a broker: all of it is gateway
+    /// time, so total and gateway observe the same value and there is no broker observation.
+    public void recordLocalLatency(
             String api,
             long nanos
     ) {
-        Timer timer = latencies.get(api);
+        timer(totalLatencies, "kawa.request.duration", api, TOTAL_MIN, TOTAL_MAX).record(nanos, TimeUnit.NANOSECONDS);
+        timer(gatewayLatencies, "kawa.request.gateway.duration", api, GATEWAY_MIN, GATEWAY_MAX)
+                .record(nanos, TimeUnit.NANOSECONDS);
+    }
+
+    private Timer timer(
+            Map<String, Timer> cache,
+            String name,
+            String api,
+            Duration min,
+            Duration max
+    ) {
+        Timer timer = cache.get(api);
         if (timer == null) {
-            timer = latencies.computeIfAbsent(api, a -> Timer.builder("kawa.request.duration")
+            timer = cache.computeIfAbsent(api, a -> Timer.builder(name)
                     .tag("api", a)
                     .publishPercentileHistogram()
-                    .minimumExpectedValue(Duration.ofNanos(100_000))
-                    .maximumExpectedValue(Duration.ofSeconds(10))
+                    .minimumExpectedValue(min)
+                    .maximumExpectedValue(max)
                     .register(registry));
         }
-        timer.record(nanos, TimeUnit.NANOSECONDS);
+        return timer;
     }
 
     private Counter counter(
