@@ -43,7 +43,7 @@ class AdminSurfaceTest {
                     public Optional<Duration> timeSinceClusterRefresh() {
                         return Optional.empty();
                     }
-                }, SchemaRegistries.NONE);
+                }, new GatewayCluster("default", cache), SchemaRegistries.NONE);
 
         // when
         admin.start();

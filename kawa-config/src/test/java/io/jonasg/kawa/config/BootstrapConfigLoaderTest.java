@@ -447,4 +447,25 @@ class BootstrapConfigLoaderTest {
                 .isEqualTo(new AdvertisedListener(7, "gw.example.com", 9092));
         assertThat(config.advertised()).isEqualTo(new AdvertisedListener(7, "gw.example.com", 9092));
     }
+
+    @Test
+    void namesTheFirstConfiguredClusterAsTheDefault() {
+        // when
+        BootstrapConfig config = loader.loadFromYaml("""
+                listeners:
+                  - port: 9092
+                clusters:
+                  zulu:
+                    bootstrapServers:
+                      - localhost:9093
+                  alpha:
+                    bootstrapServers:
+                      - localhost:9094
+                """);
+
+        // then
+        assertThat(config.defaultClusterName())
+                .withFailMessage(() -> "The first configured cluster was not named, got " + config.defaultClusterName())
+                .isEqualTo("zulu");
+    }
 }

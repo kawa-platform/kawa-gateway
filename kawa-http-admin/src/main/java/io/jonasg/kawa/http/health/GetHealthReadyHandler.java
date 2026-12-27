@@ -1,5 +1,6 @@
 package io.jonasg.kawa.http.health;
 
+import io.jonasg.kawa.core.cluster.MetadataCache;
 import io.jonasg.kawa.http.web.Router;
 
 import java.time.Duration;
@@ -8,10 +9,8 @@ import java.util.List;
 import java.util.Optional;
 
 /// `GET /health/ready`: `200` while the gateway can serve clients, otherwise `503` naming each
-/// condition that fails. The cluster view counts as stale after three metadata refreshes (10 s each).
+/// condition that fails. The cluster view counts as stale once older than [MetadataCache#MAX_VIEW_AGE].
 final class GetHealthReadyHandler implements Router.Handler {
-
-    static final Duration MAX_CLUSTER_VIEW_AGE = Duration.ofSeconds(30);
 
     private final HealthProbe probe;
 
@@ -39,7 +38,7 @@ final class GetHealthReadyHandler implements Router.Handler {
         Optional<Duration> age = probe.timeSinceClusterRefresh();
         if (age.isEmpty()) {
             failures.add(new Failure("clusterView", "the cluster view has not been refreshed from the brokers yet"));
-        } else if (age.get().compareTo(MAX_CLUSTER_VIEW_AGE) > 0) {
+        } else if (age.get().compareTo(MetadataCache.MAX_VIEW_AGE) > 0) {
             failures.add(new Failure("clusterView", "the cluster view is stale: last successful refresh "
                     + age.get().toSeconds() + " s ago"));
         }

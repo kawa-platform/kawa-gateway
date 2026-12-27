@@ -83,4 +83,29 @@ class MetadataCacheTest {
         assertThat(age).withFailMessage(() -> "Cache did not report the refresh of received metadata").isPresent();
         assertThat(age.get()).withFailMessage(() -> "Cache reported a negative refresh age").isGreaterThanOrEqualTo(Duration.ZERO);
     }
+
+    @Test
+    void hasNoClusterIdBeforeTheFirstUpdate() {
+        // when
+        var clusterId = cache.clusterId();
+
+        // then
+        assertThat(clusterId)
+                .withFailMessage(() -> "A cluster id was reported before any metadata arrived: " + clusterId)
+                .isEmpty();
+    }
+
+    @Test
+    void reportsTheClusterIdOfTheLastUpdate() {
+        // given
+        cache.update(MetadataSnapshot.of(Map.of(), Map.of(), "cluster-a"));
+
+        // when
+        var clusterId = cache.clusterId();
+
+        // then
+        assertThat(clusterId)
+                .withFailMessage(() -> "The snapshot's cluster id was not reported, got " + clusterId)
+                .contains("cluster-a");
+    }
 }

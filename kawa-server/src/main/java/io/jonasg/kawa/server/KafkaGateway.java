@@ -56,6 +56,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /// Netty-based Kafka gateway: accepts client connections, rewrites virtual topics and
 /// forwards traffic to the physical cluster.
@@ -222,7 +223,8 @@ public final class KafkaGateway implements Gateway {
         if (config.admin().enabled()) {
             healthServer.stop();
             admin = new AdminSurface(config.admin(), dynamicState, cache, connections.metadataClient(), bootstrapServers,
-                    brokerSecurity, authenticationProviders, healthProbe, schemaRegistries);
+                    brokerSecurity, authenticationProviders, healthProbe,
+                    new GatewayCluster(Objects.requireNonNull(config.defaultClusterName()), cache), schemaRegistries);
             if (prometheus != null && !ownMetricsPort) {
                 MetricsRoutes.register(admin.router(), prometheus::scrape);
             }
