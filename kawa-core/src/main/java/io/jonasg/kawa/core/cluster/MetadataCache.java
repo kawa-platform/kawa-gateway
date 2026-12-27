@@ -12,9 +12,12 @@ import java.util.concurrent.ConcurrentHashMap;
 /// Metadata responses. Used by the router to pick the leader broker for a partition.
 public final class MetadataCache {
 
+    /// The oldest view that still counts as current: three metadata refreshes (10 s each).
+    public static final Duration MAX_VIEW_AGE = Duration.ofSeconds(30);
+
     private final Map<String, TopicMetadata> topics = new ConcurrentHashMap<>();
     private final Map<Integer, BrokerNode> brokers = new ConcurrentHashMap<>();
-    private volatile String clusterId;
+    private volatile @Nullable String clusterId;
     private volatile @Nullable Long refreshedAtNanos;
 
     public void update(MetadataSnapshot snapshot) {
@@ -24,6 +27,11 @@ public final class MetadataCache {
         brokers.putAll(snapshot.brokers());
         clusterId = snapshot.clusterId();
         refreshedAtNanos = System.nanoTime();
+    }
+
+    /// Kafka's own id of the cluster, or empty if the cache has never been updated or the brokers gave none.
+    public Optional<String> clusterId() {
+        return Optional.ofNullable(clusterId);
     }
 
     /// Time since the last [#update], or empty if the cache has never been updated.

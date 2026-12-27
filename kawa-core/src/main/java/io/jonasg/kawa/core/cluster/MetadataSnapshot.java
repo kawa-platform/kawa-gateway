@@ -1,5 +1,7 @@
 package io.jonasg.kawa.core.cluster;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Map;
 
 /// @param topics    physical topic metadata keyed by physical name
@@ -8,12 +10,12 @@ import java.util.Map;
 public record MetadataSnapshot(
         Map<String, TopicMetadata> topics,
         Map<Integer, BrokerNode> brokers,
-        String clusterId) {
+        @Nullable String clusterId) {
 
     public static MetadataSnapshot of(
             Map<String, TopicMetadata> topics,
             Map<Integer, BrokerNode> brokers,
-            String clusterId) {
+            @Nullable String clusterId) {
         return new MetadataSnapshot(topics, brokers, clusterId);
     }
 }

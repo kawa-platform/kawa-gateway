@@ -14,6 +14,7 @@ import io.jonasg.kawa.core.cluster.TopicMetadata;
 import io.jonasg.kawa.governance.GovernancePolicy;
 import io.jonasg.kawa.http.authentication.AuthenticationProviderRegistry;
 import io.jonasg.kawa.http.authentication.builtin.BuiltInAuthenticationPlugin;
+import io.jonasg.kawa.http.web.Router;
 import io.jonasg.kawa.plugin.KawaPlugin;
 import io.jonasg.kawa.test.FakeBrokerAdmin;
 import io.jonasg.kawa.test.FakeSchemaRegistries;
@@ -42,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static io.jonasg.kawa.test.KawaAssertions.assertThat;
@@ -102,8 +104,15 @@ public abstract class AdminHttpSliceTestBase {
 
     /// Boots the server with the current fakes. Call after configuring the fields.
     protected void startServer() throws InterruptedException {
+        startServer(_ -> {
+        });
+    }
+
+    /// Like [#startServer()], with `routes` registered on the router before the server starts.
+    protected void startServer(Consumer<Router> routes) throws InterruptedException {
         services = createServices();
         server = new AdminHttpServer(new AdminConfig(true, "127.0.0.1", 0, cors, auth, publicUrl), services, authenticationProviders);
+        routes.accept(server.router());
         server.start();
     }
 

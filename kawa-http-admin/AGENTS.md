@@ -11,6 +11,7 @@ Code is grouped by what the admin API manages. `io.jonasg.kawa.http` is the comp
 
 | Package          | Holds                                                                                |
 |------------------|--------------------------------------------------------------------------------------|
+| `cluster`        | `/cluster`: `ClusterProbe`, implemented by `kawa-server`                              |
 | `topics`         | `/topics`: `TopicService` (the broker port, `BrokerAdmin`, lives in `kawa-broker`)     |
 | `consumergroups` | consumer group listing and lag, `ConsumerGroupService`; read from `BrokerAdmin`, no route yet |
 | `rbac`           | `/rbac/roles`, `/rbac/groups`: `RbacRoleService`, `RbacGroupService`                 |

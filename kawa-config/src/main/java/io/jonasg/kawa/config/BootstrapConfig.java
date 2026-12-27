@@ -93,6 +93,14 @@ public record BootstrapConfig(
         return clusters.values().iterator().next();
     }
 
+    /// The name of the default cluster (first entry), or `null` if none is configured.
+    public @Nullable String defaultClusterName() {
+        if (clusters.isEmpty()) {
+            return null;
+        }
+        return clusters.keySet().iterator().next();
+    }
+
     /// The `auth` section of the bootstrap file.
     ///
     /// @param brokerAuth SASL credentials the gateway uses towards the brokers, or `null` when the

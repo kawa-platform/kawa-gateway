@@ -6,6 +6,8 @@ import io.jonasg.kawa.core.cluster.MetadataRefresher;
 import io.jonasg.kawa.http.AdminHttpServer;
 import io.jonasg.kawa.http.AdminServices;
 import io.jonasg.kawa.http.authentication.AuthenticationProviderRegistry;
+import io.jonasg.kawa.http.cluster.ClusterProbe;
+import io.jonasg.kawa.http.cluster.ClusterRoutes;
 import io.jonasg.kawa.http.health.HealthProbe;
 import io.jonasg.kawa.http.health.HealthRoutes;
 import io.jonasg.kawa.http.web.Router;
@@ -28,13 +30,15 @@ public final class AdminSurface implements AutoCloseable {
 
     public AdminSurface(AdminConfig config, DynamicGatewayState state, MetadataCache cache,
                         MetadataRefresher metadataRefresher, String bootstrapServers, Properties brokerSecurity,
-                        AuthenticationProviderRegistry authenticationProviders, HealthProbe health, SchemaRegistries schemaRegistries) {
+                        AuthenticationProviderRegistry authenticationProviders, HealthProbe health, ClusterProbe cluster,
+                        SchemaRegistries schemaRegistries) {
         var brokerAdmin = new KafkaBrokerAdmin(bootstrapServers, brokerSecurity);
         services = AdminServices.create(state.virtualTopics(), cache, metadataRefresher,
                 DynamicConfigManager.DEFAULT_APPLY_WAIT_TIMEOUT, state.configManager(),
                 state.governance(), brokerAdmin, schemaRegistries, config.auth(), config.publicUrl(), System::getenv);
         server = new AdminHttpServer(config, services, authenticationProviders);
         HealthRoutes.register(server.router(), health);
+        ClusterRoutes.register(server.router(), cluster);
         mcp = new KawaMcpServer(server.router(), services, config.cors(),
                 new KafkaRecordReader(bootstrapServers, brokerSecurity), schemaRegistries);
     }

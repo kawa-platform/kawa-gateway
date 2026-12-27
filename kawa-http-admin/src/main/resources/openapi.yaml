@@ -229,6 +229,25 @@ paths:
           $ref: '#/components/responses/MethodNotAllowed'
         '500':
           $ref: '#/components/responses/InternalError'
+  /cluster:
+    get:
+      summary: Get the upstream cluster
+      description: |
+        The upstream Kafka cluster and whether the gateway has a current view of it. Answers `200`
+        also while disconnected, with the last known cluster id.
+      responses:
+        '200':
+          description: The upstream cluster
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /rbac/roles:
     get:
       summary: List RBAC roles
@@ -1512,6 +1531,23 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    ClusterView:
+      type: object
+      required:
+        - name
+        - clusterId
+        - connected
+      properties:
+        name:
+          type: string
+          description: The name of the cluster in the bootstrap config.
+        clusterId:
+          type: string
+          nullable: true
+          description: Kafka's own cluster id from the latest metadata, `null` if unknown.
+        connected:
+          type: boolean
+          description: Whether the last successful metadata refresh was at most 30 s ago.
     OAuthClientRequest:
       type: object
       required:
