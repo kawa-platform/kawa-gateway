@@ -86,7 +86,8 @@ depend on production modules such as `kawa-config` or `kawa-broker` (for `FakeBr
   is on (after RBAC and governance, before virtual topics); `FlowCapture` keeps one set of cells per event-loop thread
   (no lock, no CAS, no allocation per cell lookup or touch) and `snapshot()` merges them. `Transactions` follows each
   `(principal, transactional.id)` through InitProducerId, Produce, AddPartitionsToTxn, TxnOffsetCommit and EndTxn and turns a committed
-  one into exact topic → topic lineage. Group requests tell `ClientGroups` the consumer group of a client (principal, raw
+  one into exact topic → topic lineage. Group requests (JoinGroup, SyncGroup, Heartbeat, OffsetCommit, OffsetFetch,
+  ConsumerGroupHeartbeat) tell `ClientGroups` the consumer group of a client (principal, raw
   `client.id`, host), and `snapshot()` puts it on the reads. `FlowGraphStore` is the read
   side: the records of the flows topic (read by kawa-server's `FlowsTopicReader` while the module is on), answered as a
   `FlowGraph` with inferred lineage. It folds Kafka Streams internal topics into

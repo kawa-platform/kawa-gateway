@@ -28,6 +28,7 @@ public final class FlowInterceptor implements Interceptor {
                 new OffsetFetchFlowCapture(capture.groups()),
                 new JoinGroupFlowCapture(capture.groups()),
                 new SyncGroupFlowCapture(capture.groups()),
+                new HeartbeatFlowCapture(capture.groups()),
                 new ConsumerGroupHeartbeatFlowCapture(capture.groups()),
                 new InitProducerIdFlowCapture(capture.transactions()),
                 new AddPartitionsToTxnFlowCapture(capture.transactions()),

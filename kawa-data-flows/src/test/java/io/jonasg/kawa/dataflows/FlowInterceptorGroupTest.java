@@ -2,6 +2,8 @@ package io.jonasg.kawa.dataflows;
 
 import org.apache.kafka.common.protocol.Errors;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -88,6 +90,43 @@ class FlowInterceptorGroupTest {
 
         // then
         assertReads(tuple("orders", "analytics"));
+    }
+
+    @Test
+    void namesTheGroupOfAClassicConsumerThatOnlyHeartbeats() {
+        // given: a restarted gateway, which a consumer that never rejoins only sends heartbeats and fetches
+        coordinator.classicHeartbeat("stock-keeper");
+
+        // when
+        fetch(fetcher, "inventory.delivery.received", 3);
+
+        // then
+        assertReads(tuple("inventory.delivery.received", "stock-keeper"));
+    }
+
+    @Test
+    void namesTheGroupOfAHeartbeatForRecordsFetchedBeforeIt() {
+        // given
+        fetch(fetcher, "inventory.delivery.received", 3);
+
+        // when
+        coordinator.classicHeartbeat("stock-keeper");
+
+        // then
+        assertReads(tuple("inventory.delivery.received", "stock-keeper"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"UNKNOWN_MEMBER_ID", "REBALANCE_IN_PROGRESS"})
+    void namesNoGroupOfARefusedHeartbeat(Errors error) {
+        // given
+        coordinator.classicHeartbeat(error, "stock-keeper");
+
+        // when
+        fetch(fetcher, "inventory.delivery.received", 3);
+
+        // then
+        assertReads(tuple("inventory.delivery.received", null));
     }
 
     @Test
