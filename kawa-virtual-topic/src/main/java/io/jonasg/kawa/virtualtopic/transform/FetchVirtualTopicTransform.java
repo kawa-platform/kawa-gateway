@@ -87,20 +87,27 @@ public final class FetchVirtualTopicTransform
             if (!Objects.equals(physical, topic.topic())) {
                 state.record(physical, topic.topic());
                 topic.setTopic(physical);
+            } else if (virtualTopicManager.hasVirtualTopic(physical)) {
+                // fetched directly while a virtual topic is on it too: the session has to hold this name
+                state.record(physical, physical);
             }
             for (FetchRequestData.FetchPartition partition : topic.partitions()) {
                 state.fetchOffset(new TopicPartition(physical, partition.partition()), partition.fetchOffset());
             }
         }
         List<TopicPartition> forgottenPartitions = new ArrayList<>();
+        List<String> forgottenPhysical = new ArrayList<>(data.forgottenTopicsData().size());
         for (FetchRequestData.ForgottenTopic forgotten : data.forgottenTopicsData()) {
             forgotten.setTopic(virtualTopicManager.toPhysical(forgotten.topic()));
             for (int partition : forgotten.partitions()) {
                 forgottenPartitions.add(new TopicPartition(forgotten.topic(), partition));
             }
+            // a topic listed without partitions forgets nothing
+            if (!forgotten.partitions().isEmpty()) {
+                forgottenPhysical.add(forgotten.topic());
+            }
         }
 
-        state.fetchSessionId(data.sessionId());
         if (data.sessionId() == 0) {
             return;
         }
@@ -108,10 +115,7 @@ public final class FetchVirtualTopicTransform
             fetchSessions.removeSession(context.source(), data.sessionId());
             return;
         }
-        List<String> forgottenPhysical = new ArrayList<>(data.forgottenTopicsData().size());
-        for (FetchRequestData.ForgottenTopic forgotten : data.forgottenTopicsData()) {
-            forgottenPhysical.add(forgotten.topic());
-        }
+        state.fetchSessionId(data.sessionId());
         fetchSessions.onFetchRequest(
                 context.source(), data.sessionId(), state.physicalToVirtual(), forgottenPhysical, state.fetchOffsets(), forgottenPartitions
         );
@@ -123,39 +127,72 @@ public final class FetchVirtualTopicTransform
             FetchResponseData data
     ) {
         VirtualTopicState state = VirtualTopicState.from(context);
+        int continued = state.fetchSessionId();
         int sessionId = data.sessionId();
-        if (data.errorCode() == Errors.FETCH_SESSION_ID_NOT_FOUND.code()) {
+        boolean unknownSession = data.errorCode() == Errors.FETCH_SESSION_ID_NOT_FOUND.code();
+        if (unknownSession) {
             // The broker answers this error with session id 0: drop the session the request named.
-            if (state.fetchSessionId() != 0) {
-                fetchSessions.removeSession(context.source(), state.fetchSessionId());
+            if (continued != 0) {
+                fetchSessions.removeSession(context.source(), continued);
             }
             if (sessionId != 0) {
                 fetchSessions.removeSession(context.source(), sessionId);
             }
         }
-        if (sessionId != 0 && state.fetchSessionId() == 0) {
-            fetchSessions.bindSession(context.source(), sessionId, state.physicalToVirtual(), state.fetchOffsets());
-        }
-        if (sessionId != 0 && fetchSessions.hasSession(context.source(), sessionId)) {
-            for (FetchResponseData.FetchableTopicResponse topic : data.responses()) {
-                String virtual = fetchSessions.virtualFor(
-                        context.source(), sessionId, topic.topic()
-                );
-                if (virtual != null) {
-                    topic.setTopic(virtual);
-                }
-            }
-            rewriteRecords(data, context, sessionId);
+        // another id than the request's is a new session, which replaces the one the request named
+        boolean newSession = sessionId != 0 && sessionId != continued && !unknownSession;
+        if (continued != 0 && !newSession) {
+            onIncrementalResponse(context, data, continued);
             return;
+        }
+        if (newSession) {
+            if (continued != 0) {
+                fetchSessions.removeSession(context.source(), continued);
+            }
+            fetchSessions.bindSession(context.source(), sessionId, state.physicalToVirtual(), state.fetchOffsets());
         }
         for (FetchResponseData.FetchableTopicResponse topic : data.responses()) {
             String virtual = state.virtualFor(topic.topic());
+            if (virtual == null && sessionId != 0) {
+                // a response whose context holds no rename for the topic is named by its session
+                virtual = fetchSessions.virtualFor(context.source(), sessionId, topic.topic());
+            }
             if (virtual != null) {
                 topic.setTopic(virtual);
             }
         }
-
         rewriteRecords(data, context, sessionId);
+    }
+
+    /// Names the topics of an incremental fetch from its session. A topic with virtual topics on it
+    /// that the session does not hold cannot be named, so the client is asked for a full fetch, which
+    /// rebuilds the session. Other topics keep their names.
+    private void onIncrementalResponse(GatewayContext context, FetchResponseData data, int sessionId) {
+        for (FetchResponseData.FetchableTopicResponse topic : data.responses()) {
+            String name = fetchSessions.virtualFor(context.source(), sessionId, topic.topic());
+            if (name != null) {
+                topic.setTopic(name);
+            } else if (virtualTopicManager.hasVirtualTopic(topic.topic()) && !isDenial(topic)) {
+                log.debug("Asking for a full fetch: fetch session {} does not hold {}", sessionId, topic.topic());
+                fetchSessions.removeSession(context.source(), sessionId);
+                data.setErrorCode(Errors.FETCH_SESSION_ID_NOT_FOUND.code())
+                        .setSessionId(0)
+                        .setResponses(new ArrayList<>());
+                return;
+            }
+        }
+        rewriteRecords(data, context, sessionId);
+    }
+
+    /// Whether authorization added this entry: it already carries the client's name, and no records.
+    private static boolean isDenial(FetchResponseData.FetchableTopicResponse topic) {
+        for (FetchResponseData.PartitionData partition : topic.partitions()) {
+            if (partition.errorCode() != Errors.TOPIC_AUTHORIZATION_FAILED.code()
+                    || partition.records() != null && partition.records().sizeInBytes() > 0) {
+                return false;
+            }
+        }
+        return !topic.partitions().isEmpty();
     }
 
     private void rewriteRecords(FetchResponseData data, GatewayContext context, int sessionId) {
