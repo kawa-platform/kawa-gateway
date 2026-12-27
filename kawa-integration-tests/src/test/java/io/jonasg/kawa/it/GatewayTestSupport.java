@@ -267,6 +267,11 @@ abstract class GatewayTestSupport {
         return List.of();
     }
 
+    /// The bootstrap `flowsTopic`, the topic the data-flows module keeps its records in.
+    protected String flowsTopic() {
+        return "__kawa_flows";
+    }
+
     /// The gateway's admin HTTP server configuration.
     protected AdminConfig adminConfig() {
         return new AdminConfig(true, "127.0.0.1", 0, null, AdminAuthConfig.none());
@@ -289,7 +294,9 @@ abstract class GatewayTestSupport {
                 new AdvertisedListener(1, "localhost", 0),
                 null,
                 adminConfig(),
-                CONFIG_TOPIC);
+                CONFIG_TOPIC,
+                null,
+                flowsTopic());
     }
 
     /// The full dynamic config written to the config topic before the gateway starts. Only

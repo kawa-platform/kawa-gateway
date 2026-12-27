@@ -11,6 +11,7 @@ import io.jonasg.kawa.core.cluster.MetadataRefresher;
 import io.jonasg.kawa.core.cluster.MetadataSnapshot;
 import io.jonasg.kawa.core.cluster.PartitionMetadata;
 import io.jonasg.kawa.core.cluster.TopicMetadata;
+import io.jonasg.kawa.dataflows.FlowGraphStore;
 import io.jonasg.kawa.governance.GovernancePolicy;
 import io.jonasg.kawa.http.authentication.AuthenticationProviderRegistry;
 import io.jonasg.kawa.http.authentication.builtin.BuiltInAuthenticationPlugin;
@@ -33,7 +34,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -69,6 +73,10 @@ public abstract class AdminHttpSliceTestBase {
     };
     /// Present by default, so Avro virtual topics are accepted; [SchemaRegistries#NONE] for a cluster without one.
     protected SchemaRegistries schemaRegistries = FakeSchemaRegistries.PRESENT;
+    /// The time [#flowGraph] believes it is.
+    protected static final Instant FLOWS_NOW = Instant.parse("2026-12-15T12:00:00Z");
+    /// The flow graph the server reads; fill it with [FlowRecordMother].
+    protected FlowGraphStore flowGraph = new FlowGraphStore(Clock.fixed(FLOWS_NOW, ZoneOffset.UTC), () -> Duration.ofDays(30));
     protected CorsConfig cors;
     protected AdminAuthConfig auth = AdminAuthConfig.none();
     /// The default `admin.publicUrl`, and so the `oauth` provider's token issuer.
@@ -132,7 +140,7 @@ public abstract class AdminHttpSliceTestBase {
 
     private AdminServices createServices() {
         return AdminServices.create(virtualTopics, cache, metadataRefresher, topicVisibilityTimeout, repository,
-                governance, brokerAdmin, schemaRegistries, auth, publicUrl, env::get);
+                governance, brokerAdmin, schemaRegistries, flowGraph, auth, publicUrl, env::get);
     }
 
     /// Sends a request to the running server and returns the response. A `null` body sends a

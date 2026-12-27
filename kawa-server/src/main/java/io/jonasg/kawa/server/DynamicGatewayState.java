@@ -1,5 +1,6 @@
 package io.jonasg.kawa.server;
 
+import io.jonasg.kawa.config.DynamicConfig;
 import io.jonasg.kawa.config.GovernanceConfig;
 import io.jonasg.kawa.config.RbacConfig;
 import io.jonasg.kawa.core.InterceptorPipeline;
@@ -14,6 +15,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 import java.util.Properties;
+import java.util.function.Consumer;
 
 /// Owns the dynamically-reloaded consumers ([VirtualTopicManager], [RbacAuthorizer],
 /// [SaslAuthenticator], [GovernancePolicy]) and the [DynamicConfigManager] that feeds them, and the
@@ -54,12 +56,20 @@ public final class DynamicGatewayState implements AutoCloseable {
         governance = new GovernancePolicy(new GovernanceConfig(null));
     }
 
+    /// [#start(InterceptorPipeline, Consumer)] with nothing else to tell about applied snapshots.
+    public void start(InterceptorPipeline pipeline) throws InterruptedException {
+        start(pipeline, _ -> {
+        });
+    }
+
     /// Starts the config-topic consumer and blocks until the initial load has been applied.
     ///
     /// @param pipeline the Kafka path's interceptors, built on this state's consumers; each applied
     ///                 snapshot switches its modules
-    public void start(InterceptorPipeline pipeline) throws InterruptedException {
+    /// @param onApplied called with every applied snapshot; must not block or throw
+    public void start(InterceptorPipeline pipeline, Consumer<DynamicConfig> onApplied) throws InterruptedException {
         var configManager = createConfigManager(pipeline);
+        configManager.onApplied(onApplied);
         configManager.start();
         log.info("waiting for initial config load from topic '{}' on {}", topic, bootstrapServers);
         configManager.awaitInitialLoad();

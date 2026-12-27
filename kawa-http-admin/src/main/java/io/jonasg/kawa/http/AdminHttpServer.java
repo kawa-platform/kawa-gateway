@@ -2,10 +2,12 @@ package io.jonasg.kawa.http;
 
 import io.jonasg.kawa.config.AdminAuthConfig;
 import io.jonasg.kawa.config.AdminConfig;
+import io.jonasg.kawa.config.ModuleId;
 import io.jonasg.kawa.http.authentication.AdminAuthenticationContext;
 import io.jonasg.kawa.http.authentication.AuthenticationProviderRegistry;
 import io.jonasg.kawa.http.authentication.MapProviderSettings;
 import io.jonasg.kawa.http.clients.ClientRoutes;
+import io.jonasg.kawa.http.flows.FlowsRoutes;
 import io.jonasg.kawa.http.governance.GovernanceRoutes;
 import io.jonasg.kawa.http.modules.ModuleRoutes;
 import io.jonasg.kawa.http.oauthclients.OAuthClientRoutes;
@@ -24,9 +26,10 @@ import org.slf4j.LoggerFactory;
 /// [MetadataCache][io.jonasg.kawa.core.cluster.MetadataCache], `POST /topics` and `DELETE /topics/{name}`
 /// create/delete physical topics on the broker through the [BrokerAdmin][io.jonasg.kawa.broker.BrokerAdmin] (a created
 /// topic is waited for in the metadata cache, so the next `GET /topics` lists it), and the
-/// `/rbac/...`, `/auth/...`, `/governance` and `/modules` endpoints read and write the dynamic config
+/// `/rbac/...`, `/auth/...`, `/governance`, `/modules` and `/flows/settings` endpoints read and write the dynamic config
 /// through the [DynamicConfigRepository][io.jonasg.kawa.config.DynamicConfigRepository]. Config writes
-/// go to the config topic and are applied by the consumer.
+/// go to the config topic and are applied by the consumer. The other `/flows` endpoints and `/topics/{name}/flows` read
+/// the [FlowGraphStore][io.jonasg.kawa.dataflows.FlowGraphStore].
 ///
 /// Requests are authenticated by the provider that `admin.auth.type` selects from the
 /// [AuthenticationProviderRegistry]: kawa's built-in `none` or `oauth`, or one registered by a
@@ -61,6 +64,8 @@ public final class AdminHttpServer {
         GovernanceRoutes.register(router, services.governanceRules());
         UserRoutes.register(router, services.adminUsers(), services.setup());
         ModuleRoutes.register(router, services.modules());
+        FlowsRoutes.register(router, services.flowSettings(), services.flowGraph(),
+                () -> services.modules().getModule(ModuleId.DATA_FLOWS).enabled());
         OAuthClientRoutes.register(router, services.oauthClients());
         router.publicGet("/docs", new GetDocsHandler());
         AuthenticationProvider authenticationProvider = authenticationProviders.require(adminAuthConfig.type()).create(

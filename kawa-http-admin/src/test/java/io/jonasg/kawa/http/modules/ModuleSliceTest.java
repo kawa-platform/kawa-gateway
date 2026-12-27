@@ -29,6 +29,7 @@ class ModuleSliceTest extends AdminHttpSliceTestBase {
         assertThat(response).hasStatusCode(200);
         assertThatJson(response.body()).isEqualTo("""
                 [
+                  {"id":"data-flows","enabled":false,"available":true},
                   {"id":"governance","enabled":true,"available":true},
                   {"id":"mcp","enabled":false,"available":true},
                   {"id":"mcp-cimd","enabled":true,"available":true},
@@ -55,6 +56,7 @@ class ModuleSliceTest extends AdminHttpSliceTestBase {
         assertThat(response).hasStatusCode(200);
         assertThatJson(response.body()).isEqualTo("""
                 [
+                  {"id":"data-flows","enabled":false,"available":true},
                   {"id":"governance","enabled":false,"available":true},
                   {"id":"mcp","enabled":true,"available":true,"connectUrl":"https://kawa.example.com/mcp"},
                   {"id":"mcp-cimd","enabled":true,"available":true},
@@ -237,6 +239,26 @@ class ModuleSliceTest extends AdminHttpSliceTestBase {
         assertThat(repository.getActiveConfigOrEmpty().modules().get("virtual-topics"))
                 .withFailMessage(() -> "module 'virtual-topics' was not stored: " + repository.getActiveConfigOrEmpty().modules())
                 .isEqualTo(new ModuleConfig(ModuleId.VIRTUAL_TOPICS, false));
+    }
+
+    @Test
+    void switchesDataFlowsOn() throws Exception {
+        // given
+        startServer();
+
+        // when
+        var putModuleResp = send("PUT", "/modules/data-flows", """
+                {"enabled":true}
+                """);
+
+        // then
+        assertThat(putModuleResp).hasStatusCode(200);
+        assertThatJson(putModuleResp.body()).isEqualTo("""
+                {"id":"data-flows","enabled":true,"available":true}
+                """);
+        assertThat(repository.getActiveConfigOrEmpty().modules().get("data-flows"))
+                .withFailMessage(() -> "module 'data-flows' was not stored: " + repository.getActiveConfigOrEmpty().modules())
+                .isEqualTo(new ModuleConfig(ModuleId.DATA_FLOWS, true));
     }
 
     @Test

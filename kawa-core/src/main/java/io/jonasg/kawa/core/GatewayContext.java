@@ -14,6 +14,8 @@ public final class GatewayContext {
     private ShortCircuitResult shortCircuitResult;
     private String principal;
     private String listener;
+    private String clientHost;
+    private Object connectionIdentity;
 
     public GatewayContext(
             Object source,
@@ -89,5 +91,24 @@ public final class GatewayContext {
 
     public void listener(String name) {
         this.listener = name;
+    }
+
+    /// The address the client connected from, or `null` when it is not known.
+    public String clientHost() {
+        return clientHost;
+    }
+
+    public void clientHost(String clientHost) {
+        this.clientHost = clientHost;
+    }
+
+    /// Who sent this request, as an observer of the traffic resolved it in the request hook for its response hook,
+    /// or `null`. Opaque to the core. A field of its own because, unlike [#state], setting it allocates nothing.
+    public Object connectionIdentity() {
+        return connectionIdentity;
+    }
+
+    public void connectionIdentity(Object connectionIdentity) {
+        this.connectionIdentity = connectionIdentity;
     }
 }

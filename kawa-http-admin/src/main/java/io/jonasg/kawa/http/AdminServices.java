@@ -4,9 +4,11 @@ import io.jonasg.kawa.config.AdminAuthConfig;
 import io.jonasg.kawa.config.DynamicConfigRepository;
 import io.jonasg.kawa.core.cluster.MetadataCache;
 import io.jonasg.kawa.core.cluster.MetadataRefresher;
+import io.jonasg.kawa.dataflows.FlowGraphStore;
 import io.jonasg.kawa.governance.GovernancePolicy;
 import io.jonasg.kawa.http.clients.AuthClientService;
 import io.jonasg.kawa.http.consumergroups.ConsumerGroupService;
+import io.jonasg.kawa.http.flows.FlowSettingsService;
 import io.jonasg.kawa.http.governance.GovernanceService;
 import io.jonasg.kawa.http.modules.ModuleService;
 import io.jonasg.kawa.http.oauthclients.OAuthClientService;
@@ -46,7 +48,9 @@ public record AdminServices(
         AdminSetup setup,
         ModuleService modules,
         OAuthClientService oauthClients,
-        StoredOAuthClients oauthClientDirectory
+        StoredOAuthClients oauthClientDirectory,
+        FlowSettingsService flowSettings,
+        FlowGraphStore flowGraph
 ) implements AutoCloseable {
 
     /// Builds the services, seeds `admin.auth.bootstrapUser` into the admin users (see
@@ -56,6 +60,7 @@ public record AdminServices(
     /// @param metadataRefresher       refreshes `cache` on demand, so a created topic is listed at once
     /// @param topicVisibilityTimeout  how long a topic creation waits for the created topic to reach `cache`
     /// @param schemaRegistries        the schema registry of each physical topic's cluster, see [TopicService]
+    /// @param flowGraph               the flows of the data flows module
     /// @param auth                    `admin.auth`: its bootstrap user and provider type
     /// @param publicUrl               `admin.publicUrl`, or `null` when it is not set: then the mcp module cannot be switched on
     /// @param env                     looks up environment variables: the bootstrap user reset switch and the setup token
@@ -68,6 +73,7 @@ public record AdminServices(
             GovernancePolicy governance,
             BrokerAdmin brokerAdmin,
             SchemaRegistries schemaRegistries,
+            FlowGraphStore flowGraph,
             AdminAuthConfig auth,
             @Nullable String publicUrl,
             Function<String, @Nullable String> env
@@ -88,7 +94,9 @@ public record AdminServices(
                 AdminSetup.start(auth, configRepository, adminUsers, env),
                 new ModuleService(configRepository, publicUrl),
                 new OAuthClientService(configRepository),
-                new StoredOAuthClients(configRepository));
+                new StoredOAuthClients(configRepository),
+                new FlowSettingsService(configRepository),
+                flowGraph);
     }
 
     @Override
