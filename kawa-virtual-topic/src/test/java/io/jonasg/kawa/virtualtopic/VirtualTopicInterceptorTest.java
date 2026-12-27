@@ -77,6 +77,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
@@ -675,7 +676,8 @@ class VirtualTopicInterceptorTest {
         var sessionInterceptor = new VirtualTopicInterceptor(virtualTopics, sessions);
 
         var create = new FetchRequestData();
-        create.topics().add(new FetchRequestData.FetchTopic().setTopic("events"));
+        create.topics().add(new FetchRequestData.FetchTopic().setTopic("events")
+                .setPartitions(partitions(0, 1)));
         GatewayContext createContext = freshContext();
         sessionInterceptor.onRequest(createContext, request(FETCH, create));
         assertThat(first(create.topics()).topic()).isEqualTo("events-v2");
@@ -748,7 +750,8 @@ class VirtualTopicInterceptorTest {
         var sessions = new FetchSessionRegistry();
         var sessionInterceptor = new VirtualTopicInterceptor(manager, sessions);
         var create = new FetchRequestData();
-        create.topics().add(new FetchRequestData.FetchTopic().setTopic("orders"));
+        create.topics().add(new FetchRequestData.FetchTopic().setTopic("orders")
+                .setPartitions(partitions(0, 1)));
         GatewayContext createContext = freshContext();
         sessionInterceptor.onRequest(createContext, request(FETCH, create));
         sessionInterceptor.onResponse(createContext, response(FETCH, new FetchResponseData().setSessionId(42)));
@@ -1734,7 +1737,8 @@ class VirtualTopicInterceptorTest {
         var sessionInterceptor = new VirtualTopicInterceptor(virtualTopics, sessions);
 
         var create = new FetchRequestData();
-        create.topics().add(new FetchRequestData.FetchTopic().setTopic("customers"));
+        create.topics().add(new FetchRequestData.FetchTopic().setTopic("customers")
+                .setPartitions(partitions(0, 1)));
         GatewayContext createContext = freshContext();
         sessionInterceptor.onRequest(createContext, request(FETCH, create));
         assertThat(first(create.topics()).topic()).isEqualTo("customers-v2");
@@ -1786,11 +1790,18 @@ class VirtualTopicInterceptorTest {
         bindSession(sessionInterceptor, sessions);
 
         var forget = new FetchRequestData().setSessionId(42).setSessionEpoch(1);
-        forget.forgottenTopicsData().add(new FetchRequestData.ForgottenTopic().setTopic("customers"));
+        forget.forgottenTopicsData().add(new FetchRequestData.ForgottenTopic().setTopic("customers")
+                .setPartitions(List.of(0, 1)));
         sessionInterceptor.onRequest(freshContext(), request(FETCH, forget));
 
         assertThat(first(forget.forgottenTopicsData()).topic()).isEqualTo("customers-v2");
         assertThat(sessions.virtualFor("test", 42, "customers-v2")).isNull();
+    }
+
+    private static List<FetchRequestData.FetchPartition> partitions(int... partitions) {
+        return IntStream.of(partitions)
+                .mapToObj(partition -> new FetchRequestData.FetchPartition().setPartition(partition))
+                .toList();
     }
 
     private static void bindSession(
@@ -1798,7 +1809,8 @@ class VirtualTopicInterceptorTest {
             FetchSessionRegistry sessions
     ) {
         var create = new FetchRequestData();
-        create.topics().add(new FetchRequestData.FetchTopic().setTopic("customers"));
+        create.topics().add(new FetchRequestData.FetchTopic().setTopic("customers")
+                .setPartitions(partitions(0, 1)));
         GatewayContext createContext = freshContext();
         sessionInterceptor.onRequest(createContext, request(FETCH, create));
         sessionInterceptor.onResponse(createContext, response(FETCH, new FetchResponseData().setSessionId(42)));

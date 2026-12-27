@@ -9,25 +9,26 @@ import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
-/// Tracks the virtual/physical topic mapping of active fetch sessions (KIP-227, Fetch v7+), and the
-/// offset the client last fetched each partition at, which an incremental fetch leaves out while it
-/// does not change.
+/// Tracks, per active fetch session (KIP-227, Fetch v7+), the name the client used for every
+/// topic involving virtual topics - the virtual name, or the physical name for a topic behind one
+/// that is fetched directly - and the session's
+/// partitions in the session with the offset the client last fetched each at, which an incremental
+/// fetch leaves out while it does not change.
 ///
 /// Incremental session fetches omit the topics list once a partition is caught up, so the
-/// per-request [VirtualTopicState] is empty and the response transform has nothing to rename
-/// response topics against. This registry remembers the mapping per (client, broker-assigned
-/// session id) so idle incremental responses can still be renamed back to virtual names.
+/// per-request [VirtualTopicState] is empty and the response transform has nothing to name
+/// response topics by. This registry remembers the names per (client, broker-assigned session id).
 ///
-/// Entries are bound when a session is created (full fetch response) and updated while it is
-/// alive. A session whose full fetch named no virtual topic is not tracked until an incremental
-/// fetch names one: that request then binds it lazily with its mapping and fetch offsets, so
-/// sessions that never touch a virtual topic cost nothing. Entries are dropped when the client
-/// closes the session (final epoch), when the broker reports the session as unknown, when the
-/// client disconnects, or after an idle TTL.
+/// Sessions are bound when created (full fetch response) and updated while alive. A session is
+/// only tracked once it names such a topic, so other sessions cost nothing; one tracked from an
+/// incremental fetch holds what was named from then on. A topic is forgotten once the session holds none of its partitions.
+/// Sessions are dropped when the client closes them, when the broker reports them as unknown, when
+/// the client disconnects, or after an idle TTL.
 public final class FetchSessionRegistry {
 
     private static final long TTL_NANOS = TimeUnit.MINUTES.toNanos(5);
     private static final int MAX_SESSIONS = 4096;
+    private static final long PRUNE_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(1);
 
     private static final class Entry {
 
@@ -38,26 +39,73 @@ public final class FetchSessionRegistry {
         private Entry(long nowNanos) {
             this.lastSeenNanos = nowNanos;
         }
+
+        private void name(Map<String, String> renamed, Map<TopicPartition, Long> named) {
+            renamed.forEach((physical, name) -> {
+                // a virtual name already held wins over the topic's own
+                if (physical.equals(name)) {
+                    physicalToVirtual.putIfAbsent(physical, name);
+                } else {
+                    physicalToVirtual.put(physical, name);
+                }
+            });
+            fetchOffsets.putAll(named);
+        }
+
+        private boolean holds(String topic) {
+            for (TopicPartition partition : fetchOffsets.keySet()) {
+                if (partition.topic().equals(topic)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
-    private record Key(Object client, int sessionId) {
+    /// A session's identity: the client connection (by identity) and the broker-assigned session id. Mutable only
+    /// for [#LOOKUP]; a key stored in the map is never changed.
+    private static final class Key {
+
+        private Object client;
+        private int sessionId;
+
+        private Key(Object client, int sessionId) {
+            this.client = client;
+            this.sessionId = sessionId;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Key key && key.client == client && key.sessionId == sessionId;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * System.identityHashCode(client) + sessionId;
+        }
     }
+
+    /// A reusable key per thread for [#virtualFor], which runs for every fetched topic and must not allocate.
+    private static final ThreadLocal<Key> LOOKUP = ThreadLocal.withInitial(() -> new Key(null, 0));
 
     private final Map<Key, Entry> sessions = new ConcurrentHashMap<>();
 
+    private volatile long prunedNanos = System.nanoTime() - PRUNE_INTERVAL_NANOS;
+
     /// Applies an incremental fetch request to its session: merges newly renamed topics, forgets
-    /// the given physical topics and records activity. An unknown session starts being tracked here
-    /// once a request names a virtual topic (non-empty `physicalToVirtual`); otherwise unknown
-    /// sessions stay untracked. No-op for full fetches (session not yet created).
+    /// those of the given physical topics the session holds no partition of and records activity. An
+    /// unknown session starts being tracked here once a request names a topic to remember (non-empty
+    /// `physicalToVirtual`). No-op for full fetches
+    /// (session not yet created).
     public void onFetchRequest(Object client, int sessionId, Map<String, String> physicalToVirtual,
                                List<String> forgottenPhysical) {
         onFetchRequest(client, sessionId, physicalToVirtual, forgottenPhysical, Map.of(), List.of());
     }
 
-    /// As [#onFetchRequest(Object, int, Map, List)], also remembering the fetch offset of every
-    /// partition the request names and forgetting the offsets of the partitions it forgets. A
-    /// partition an incremental fetch leaves out keeps its offset: the client only names a partition
-    /// when its fetch offset changed.
+    /// As [#onFetchRequest(Object, int, Map, List)], also remembering the partitions the request
+    /// names, with their fetch offsets, and forgetting the partitions it forgets. A partition an
+    /// incremental fetch leaves out stays in the session: the client only names a partition when its
+    /// fetch offset changed.
     public void onFetchRequest(Object client, int sessionId, Map<String, String> physicalToVirtual, List<String> forgottenPhysical,
                                Map<TopicPartition, Long> fetchOffsets, List<TopicPartition> forgottenPartitions) {
         if (sessionId == 0) {
@@ -74,10 +122,14 @@ public final class FetchSessionRegistry {
             entry = sessions.computeIfAbsent(key, k -> new Entry(now));
         }
         entry.lastSeenNanos = now;
-        entry.physicalToVirtual.putAll(physicalToVirtual);
-        forgottenPhysical.forEach(entry.physicalToVirtual::remove);
-        entry.fetchOffsets.putAll(fetchOffsets);
+        entry.name(physicalToVirtual, fetchOffsets);
+        // after the named ones, in the order the broker applies a request
         forgottenPartitions.forEach(entry.fetchOffsets::remove);
+        for (String topic : forgottenPhysical) {
+            if (!entry.holds(topic)) {
+                entry.physicalToVirtual.remove(topic);
+            }
+        }
     }
 
     /// Binds a freshly created session (full-fetch response) to the request's topic mapping.
@@ -103,8 +155,7 @@ public final class FetchSessionRegistry {
             return;
         }
         Entry entry = sessions.computeIfAbsent(new Key(client, sessionId), k -> new Entry(now));
-        entry.physicalToVirtual.putAll(physicalToVirtual);
-        entry.fetchOffsets.putAll(fetchOffsets);
+        entry.name(physicalToVirtual, fetchOffsets);
     }
 
     /// The offset the client last fetched `partition` (physical topic) at on this session, if known.
@@ -125,7 +176,8 @@ public final class FetchSessionRegistry {
         return sessionId != 0 && sessions.containsKey(new Key(client, sessionId));
     }
 
-    /// The virtual (client-visible) name for `physical` on this session, or `null`.
+    /// The name the client used for `physical` on this session, or `null` when the session does not
+    /// hold it.
     public String virtualFor(
             Object client,
             int sessionId,
@@ -133,7 +185,11 @@ public final class FetchSessionRegistry {
     ) {
         long now = System.nanoTime();
         maybePrune(now);
-        Entry entry = sessions.get(new Key(client, sessionId));
+        Key key = LOOKUP.get();
+        key.client = client;
+        key.sessionId = sessionId;
+        Entry entry = sessions.get(key);
+        key.client = null;
         if (entry == null) {
             return null;
         }
@@ -151,13 +207,14 @@ public final class FetchSessionRegistry {
 
     /// Drops every session belonging to a disconnected client.
     public void sessionClosed(Object client) {
-        sessions.keySet().removeIf(key -> key.client() == client);
+        sessions.keySet().removeIf(key -> key.client == client);
     }
 
     private void maybePrune(long now) {
-        if (sessions.size() < MAX_SESSIONS) {
+        if (sessions.size() < MAX_SESSIONS || now - prunedNanos < PRUNE_INTERVAL_NANOS) {
             return;
         }
+        prunedNanos = now;
         sessions.entrySet().removeIf(entry -> now - entry.getValue().lastSeenNanos > TTL_NANOS);
     }
 }

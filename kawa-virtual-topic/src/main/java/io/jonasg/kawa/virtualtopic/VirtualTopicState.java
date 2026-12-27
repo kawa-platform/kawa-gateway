@@ -81,8 +81,7 @@ public final class VirtualTopicState {
         return Map.copyOf(physicalToVirtual);
     }
 
-    /// The fetch session id the request sent: `0` when the client asked for a new session (or none).
-    /// Compared with the response's session id to tell when the broker created a session.
+    /// The fetch session the request named and did not close, `0` when it named none.
     public int fetchSessionId() {
         return fetchSessionId;
     }
@@ -103,7 +102,7 @@ public final class VirtualTopicState {
         return Map.copyOf(fetchOffsets);
     }
 
-    /// Records the fetch session id the request sent.
+    /// Records the fetch session the request named.
     public void fetchSessionId(int sessionId) {
         this.fetchSessionId = sessionId;
     }
