@@ -1265,7 +1265,7 @@ paths:
       summary: List modules
       description: |
         Every module the gateway knows, with its effective state, sorted by id. A module with no
-        stored state has its default: `mcp` is off, every other module is on.
+        stored state has its default: `mcp` and `data-flows` are off, every other module is on.
       responses:
         '200':
           description: The modules
@@ -1283,8 +1283,8 @@ paths:
     get:
       summary: Get a module
       description: |
-        The module's effective state. A module with no stored state has its default: `mcp` is off,
-        every other module is on.
+        The module's effective state. A module with no stored state has its default: `mcp` and
+        `data-flows` are off, every other module is on.
       parameters:
         - $ref: '#/components/parameters/ModuleId'
       responses:
@@ -1331,6 +1331,146 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /flows/graph:
+    get:
+      summary: Get the flow graph
+      description: |
+        Which applications write and read which topics. `404` while the `data-flows` module is off. Kafka Streams internal topics (`-repartition`, `-changelog`) are folded into their application node. System topics (names starting with `__`, `_schemas`, `connect-configs`, `connect-offsets`, `connect-status`) and their edges are left out.
+      parameters:
+        - name: window
+          in: query
+          required: false
+          description: Only flows seen this recently.
+          schema: { type: string, enum: ['15m', '1h', '24h', '7d', '30d'], default: '1h' }
+        - name: cluster
+          in: query
+          required: false
+          description: Only the flows of this virtual cluster.
+          schema: { type: string }
+      responses:
+        '200':
+          description: The graph
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlowGraph'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /flows/summary:
+    get:
+      summary: Get the flow summary
+      description: |
+        Topics without a reader or writer. System topics are left out of every list. `404` while the `data-flows` module is off.
+      parameters:
+        - name: window
+          in: query
+          required: false
+          description: Only flows seen this recently.
+          schema: { type: string, enum: ['15m', '1h', '24h', '7d', '30d'], default: '1h' }
+        - name: cluster
+          in: query
+          required: false
+          description: Only flows of this virtual cluster.
+          schema: { type: string }
+      responses:
+        '200':
+          description: The summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlowSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /topics/{name}/flows:
+    get:
+      summary: Get a topic's flows
+      description: |
+        Who writes and reads the topic, and what is downstream of it. A physical topic includes the traffic of its virtual topics. A Kafka Streams internal topic asked for is not folded into its application. System topics are left out of the neighbours and downstream chains, except the topic asked for. At most 100 downstream chains are listed. `404` while the `data-flows` module is off.
+      parameters:
+        - $ref: '#/components/parameters/TopicName'
+        - name: window
+          in: query
+          required: false
+          description: Only flows seen this recently.
+          schema: { type: string, enum: ['15m', '1h', '24h', '7d', '30d'], default: '1h' }
+        - name: hops
+          in: query
+          required: false
+          description: How many topics a downstream chain may pass through.
+          schema: { type: integer, minimum: 1, maximum: 5, default: 1 }
+      responses:
+        '200':
+          description: The writers, readers and impact
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopicFlows'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /flows/settings:
+    get:
+      summary: Get the data flows settings
+      description: |
+        The settings of the `data-flows` module, readable whether or not it is on. `retention` is
+        `30d` while nothing is stored.
+      responses:
+        '200':
+          description: The settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlowSettings'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      summary: Replace the data flows settings
+      description: |
+        Stores the settings of the `data-flows` module, whether or not it is on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlowSettings'
+      responses:
+        '200':
+          description: The stored settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlowSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '405':
           $ref: '#/components/responses/MethodNotAllowed'
         '500':
@@ -1469,7 +1609,7 @@ components:
       description: The module's stable id.
       schema:
         type: string
-        enum: [virtual-topics, rbac, governance, mcp, mcp-cimd]
+        enum: [virtual-topics, rbac, governance, mcp, mcp-cimd, data-flows]
     OAuthClientId:
       name: id
       in: path
@@ -1548,6 +1688,80 @@ components:
         connected:
           type: boolean
           description: Whether the last successful metadata refresh was at most 30 s ago.
+    FlowNode:
+      type: object
+      required: [id, kind, label, virtualCluster]
+      properties:
+        id:
+          type: string
+          description: '`topic:<virtualCluster>:<name>`, `app:<virtualCluster>:<principal>:<application>` or `unidentified:<virtualCluster>:<principal>`. `physical` and `via` hold ids of the same form.'
+        kind: { type: string, enum: [application, topic] }
+        label: { type: string }
+        virtualCluster: { type: string }
+        virtual: { type: boolean }
+        physical: { type: string }
+        unidentified: { type: boolean }
+        identities: { type: array, items: { $ref: '#/components/schemas/FlowIdentity' } }
+    FlowIdentity:
+      type: object
+      required: [principal, clientId]
+      properties:
+        principal: { type: string }
+        clientId: { type: string }
+    FlowEdge:
+      type: object
+      required: [from, to, kind]
+      properties:
+        from: { type: string }
+        to: { type: string }
+        kind: { type: string, enum: [writes, reads, lineage] }
+        firstSeen: { type: string, format: date-time }
+        lastSeen: { type: string, format: date-time }
+        group: { type: string }
+        basis: { type: string, enum: [transaction, inferred] }
+        via: { type: string }
+    FlowGraph:
+      type: object
+      required: [window, generatedAt, warnings, nodes, edges]
+      properties:
+        window: { type: string }
+        generatedAt: { type: string, format: date-time }
+        warnings: { type: array, items: { type: string } }
+        nodes: { type: array, items: { $ref: '#/components/schemas/FlowNode' } }
+        edges: { type: array, items: { $ref: '#/components/schemas/FlowEdge' } }
+    FlowNodeEdge:
+      type: object
+      required: [node, edge]
+      properties:
+        node: { $ref: '#/components/schemas/FlowNode' }
+        edge: { $ref: '#/components/schemas/FlowEdge' }
+    FlowImpact:
+      type: object
+      required: [readers, writers, downstream]
+      properties:
+        readers: { type: integer }
+        writers: { type: integer }
+        downstream: { type: array, items: { type: array, items: { type: string } } }
+    TopicFlows:
+      type: object
+      required: [topic, window, generatedAt, warnings, writers, readers, impact]
+      properties:
+        topic: { type: string }
+        window: { type: string }
+        generatedAt: { type: string, format: date-time }
+        warnings: { type: array, items: { type: string } }
+        writers: { type: array, items: { $ref: '#/components/schemas/FlowNodeEdge' } }
+        readers: { type: array, items: { $ref: '#/components/schemas/FlowNodeEdge' } }
+        impact: { $ref: '#/components/schemas/FlowImpact' }
+    FlowSummary:
+      type: object
+      required: [window, generatedAt, warnings, topicsWithoutReader, topicsWithoutWriter]
+      properties:
+        window: { type: string }
+        generatedAt: { type: string, format: date-time }
+        warnings: { type: array, items: { type: string } }
+        topicsWithoutReader: { type: array, items: { type: string } }
+        topicsWithoutWriter: { type: array, items: { type: string } }
     OAuthClientRequest:
       type: object
       required:
@@ -1600,6 +1814,16 @@ components:
         audience:
           type: string
           enum: [mcp, admin]
+    FlowSettings:
+      type: object
+      required:
+        - retention
+      properties:
+        retention:
+          type: string
+          pattern: '^[1-9][0-9]*[mhd]$'
+          description: How long a flow is remembered, in minutes (`m`), hours (`h`) or days (`d`).
+          example: 30d
     Module:
       type: object
       required:
@@ -1609,7 +1833,7 @@ components:
       properties:
         id:
           type: string
-          enum: [virtual-topics, rbac, governance, mcp, mcp-cimd]
+          enum: [virtual-topics, rbac, governance, mcp, mcp-cimd, data-flows]
         enabled:
           type: boolean
         available:

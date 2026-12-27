@@ -1,0 +1,75 @@
+package io.jonasg.kawa.dataflows;
+
+import io.jonasg.kawa.core.GatewayContext;
+import io.jonasg.kawa.virtualtopic.VirtualTopicManager;
+import org.apache.kafka.common.message.TxnOffsetCommitRequestData;
+import org.apache.kafka.common.message.TxnOffsetCommitResponseData;
+
+import java.util.HashMap;
+import java.util.List;
+
+/// Learns the topics consumed in a transaction from the offsets the broker accepts for it.
+final class TxnOffsetCommitFlowCapture implements ApiFlowCapture<TxnOffsetCommitRequestData, TxnOffsetCommitResponseData> {
+
+    private final FlowCapture capture;
+    private final VirtualTopicManager virtualTopics;
+
+    TxnOffsetCommitFlowCapture(FlowCapture capture, VirtualTopicManager virtualTopics) {
+        this.capture = capture;
+        this.virtualTopics = virtualTopics;
+    }
+
+    @Override
+    public short apiKey() {
+        return 28;
+    }
+
+    @Override
+    public Class<TxnOffsetCommitRequestData> requestType() {
+        return TxnOffsetCommitRequestData.class;
+    }
+
+    @Override
+    public Class<TxnOffsetCommitResponseData> responseType() {
+        return TxnOffsetCommitResponseData.class;
+    }
+
+    @Override
+    public void onRequest(GatewayContext context, Connection connection, TxnOffsetCommitRequestData data) {
+        Connection producer = capture.cells().producer(context, connection, data.transactionalId());
+        // the names are taken now: virtual topics rewrite the request later
+        var topics = data.topics().stream().map(TxnOffsetCommitRequestData.TxnOffsetCommitRequestTopic::name).toList();
+        context.state(PendingOffsets.class, new PendingOffsets(producer, data.transactionalId(), data.groupId(), topics));
+    }
+
+    @Override
+    public void onResponse(GatewayContext context, TxnOffsetCommitResponseData data) {
+        var pending = context.state(PendingOffsets.class);
+        if (pending == null) {
+            return;
+        }
+        var accepted = data.topics().stream()
+                .filter(topic -> topic.partitions().stream().anyMatch(partition -> partition.errorCode() == 0))
+                .map(TxnOffsetCommitResponseData.TxnOffsetCommitResponseTopic::name)
+                .toList();
+        var consumed = new HashMap<String, String>();
+        for (String topic : pending.topics()) {
+            String physical = virtualTopics.toPhysical(topic);
+            // the response may name the topic either way
+            if (accepted.contains(topic) || accepted.contains(physical)) {
+                consumed.put(topic, physical);
+            }
+        }
+        if (consumed.isEmpty()) {
+            return;
+        }
+        Client client = pending.producer().client();
+        if (client.defaultClientId() != null) {
+            capture.transactions().committedAs(client, pending.group());
+        }
+        capture.transactions().consumed(client.principal(), pending.transactionalId(), consumed);
+    }
+
+    private record PendingOffsets(Connection producer, String transactionalId, String group, List<String> topics) {
+    }
+}

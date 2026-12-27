@@ -247,6 +247,47 @@ class DynamicConfigSnapshotTest {
                 .isEqualTo(new ModuleConfig(ModuleId.RBAC, ModuleId.RBAC.enabledByDefault()));
     }
 
+    @Test
+    void readsDataFlowsRetention() {
+        // when
+        DynamicConfig config = read("""
+                {"dataFlows": {"retention": "7d"}}
+                """);
+
+        // then
+        assertThat(config.dataFlows().retention())
+                .withFailMessage(() -> "the data flows retention was not read: " + config.dataFlows())
+                .isEqualTo("7d");
+    }
+
+    @Test
+    void dataFlowsRetentionDefaultsToThirtyDaysWhenSectionIsAbsent() {
+        // when
+        DynamicConfig config = read("""
+                {"virtualTopics": {"orders": "orders-v2"}}
+                """);
+
+        // then
+        assertThat(config.dataFlows())
+                .withFailMessage(() -> "an absent data flows section did not default to 30d: " + config.dataFlows())
+                .isEqualTo(new DataFlowsConfig("30d"));
+        assertThat(DataFlowsConfig.DEFAULT_RETENTION).isEqualTo("30d");
+    }
+
+    @Test
+    void dataFlowsSectionRoundTripsThroughTheConfigTopicJson() {
+        // given
+        DynamicConfig config = DynamicConfig.empty().updateDataFlows(new DataFlowsConfig("12h"));
+
+        // when
+        DynamicConfig restored = read(mapper.writeValueAsString(config));
+
+        // then
+        assertThat(restored.dataFlows())
+                .withFailMessage(() -> "the data flows section was lost in the round trip: " + restored.dataFlows())
+                .isEqualTo(new DataFlowsConfig("12h"));
+    }
+
     private DynamicConfig read(String json) {
         return mapper.readValue(json, DynamicConfig.class);
     }

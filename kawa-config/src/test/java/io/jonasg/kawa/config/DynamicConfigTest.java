@@ -31,6 +31,25 @@ class DynamicConfigTest {
     }
 
     @Test
+    void keepsTheDataFlowsRetentionWhenOtherSectionsChange() {
+        // given
+        DynamicConfig config = DynamicConfig.empty().updateDataFlows(new DataFlowsConfig("7d"));
+
+        // when
+        DynamicConfig changed = config
+                .upsertModule(new ModuleConfig(ModuleId.DATA_FLOWS, true))
+                .upsertVirtualTopic("orders", new VirtualTopicConfig("orders-v2"))
+                .updateRbac(new RbacConfig())
+                .removeAdminUser("nobody")
+                .removeOAuthClient("nobody");
+
+        // then
+        assertThat(changed.dataFlows())
+                .withFailMessage(() -> "a change to another section reset the retention: " + changed.dataFlows())
+                .isEqualTo(new DataFlowsConfig("7d"));
+    }
+
+    @Test
     void upsertAdminUserAddsAndRemoveAdminUserRemoves() {
         // given
         var user = new AdminUserConfig("alice@mycom.com", HashedPassword.fromPlaintext(Mechanism.PLAIN, "s3cret"),

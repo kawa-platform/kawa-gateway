@@ -18,6 +18,7 @@ import java.util.Map;
 /// @param admin       admin HTTP listener configuration
 /// @param configTopic the topic that holds the dynamic gateway config (defaults to `__kawa`)
 /// @param metrics     the Prometheus `/metrics` endpoint (on by default)
+/// @param flowsTopic  the topic of the data flows module (defaults to `__kawa_flows`)
 public record BootstrapConfig(
         List<ListenerConfig> listeners,
         Map<String, ClusterConfig> clusters,
@@ -25,7 +26,8 @@ public record BootstrapConfig(
         Auth auth,
         AdminConfig admin,
         String configTopic,
-        MetricsConfig metrics) {
+        MetricsConfig metrics,
+        String flowsTopic) {
 
     public BootstrapConfig(
             List<ListenerConfig> listeners,
@@ -33,8 +35,9 @@ public record BootstrapConfig(
             AdvertisedListener advertised,
             Auth auth,
             AdminConfig admin,
-            String configTopic) {
-        this(listeners, clusters, advertised, auth, admin, configTopic, null);
+            String configTopic,
+            MetricsConfig metrics) {
+        this(listeners, clusters, advertised, auth, admin, configTopic, metrics, null);
     }
 
     public BootstrapConfig {
@@ -60,6 +63,9 @@ public record BootstrapConfig(
             throw new IllegalArgumentException(
                     "metrics.host needs a metrics.port that differs from admin.port");
         }
+        if (flowsTopic == null) {
+            flowsTopic = "__kawa_flows";
+        }
         validateNames(listeners);
         if (listeners.size() == 1 && advertised != null && listeners.getFirst().advertised() == null) {
             listeners = List.of(listeners.getFirst().withAdvertised(advertised));
@@ -68,6 +74,16 @@ public record BootstrapConfig(
             ListenerConfig first = listeners.getFirst();
             advertised = new AdvertisedListener(null, null, first.port());
         }
+    }
+
+    public BootstrapConfig(
+            List<ListenerConfig> listeners,
+            Map<String, ClusterConfig> clusters,
+            AdvertisedListener advertised,
+            Auth auth,
+            AdminConfig admin,
+            String configTopic) {
+        this(listeners, clusters, advertised, auth, admin, configTopic, null, null);
     }
 
     private static void validateNames(List<ListenerConfig> listeners) {

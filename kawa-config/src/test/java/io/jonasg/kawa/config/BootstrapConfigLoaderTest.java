@@ -161,6 +161,32 @@ class BootstrapConfigLoaderTest {
     }
 
     @Test
+    void defaultsFlowsTopicToKawaFlows() {
+        // when
+        BootstrapConfig config = loader.loadFromYaml("listeners:\n  - port: 9092\n");
+
+        // then
+        assertThat(config.flowsTopic())
+                .withFailMessage(() -> "flowsTopic did not default to __kawa_flows: " + config.flowsTopic())
+                .isEqualTo("__kawa_flows");
+    }
+
+    @Test
+    void loadsFlowsTopic() {
+        // when
+        BootstrapConfig config = loader.loadFromYaml("""
+                flowsTopic: kawa-flows
+                listeners:
+                  - port: 9092
+                """);
+
+        // then
+        assertThat(config.flowsTopic())
+                .withFailMessage(() -> "flowsTopic was not loaded: " + config.flowsTopic())
+                .isEqualTo("kawa-flows");
+    }
+
+    @Test
     void rejectsUnknownKeys() {
         assertThatThrownBy(() -> loader.loadFromYaml("""
                 listener:

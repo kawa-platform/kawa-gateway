@@ -1,5 +1,6 @@
 package io.jonasg.kawa.server;
 
+import io.jonasg.kawa.dataflows.FlowGraphStore;
 import io.jonasg.kawa.config.AdminConfig;
 import io.jonasg.kawa.core.cluster.MetadataCache;
 import io.jonasg.kawa.core.cluster.MetadataRefresher;
@@ -31,11 +32,12 @@ public final class AdminSurface implements AutoCloseable {
     public AdminSurface(AdminConfig config, DynamicGatewayState state, MetadataCache cache,
                         MetadataRefresher metadataRefresher, String bootstrapServers, Properties brokerSecurity,
                         AuthenticationProviderRegistry authenticationProviders, HealthProbe health, ClusterProbe cluster,
-                        SchemaRegistries schemaRegistries) {
+                        SchemaRegistries schemaRegistries, FlowGraphStore flowGraph) {
         var brokerAdmin = new KafkaBrokerAdmin(bootstrapServers, brokerSecurity);
         services = AdminServices.create(state.virtualTopics(), cache, metadataRefresher,
                 DynamicConfigManager.DEFAULT_APPLY_WAIT_TIMEOUT, state.configManager(),
-                state.governance(), brokerAdmin, schemaRegistries, config.auth(), config.publicUrl(), System::getenv);
+                state.governance(), brokerAdmin, schemaRegistries, flowGraph, config.auth(), config.publicUrl(),
+                System::getenv);
         server = new AdminHttpServer(config, services, authenticationProviders);
         HealthRoutes.register(server.router(), health);
         ClusterRoutes.register(server.router(), cluster);

@@ -18,6 +18,7 @@ Code is grouped by what the admin API manages. `io.jonasg.kawa.http` is the comp
 | `clients`        | `/auth/clients`: `AuthClientService`                                                 |
 | `governance`     | `/governance`: `GovernanceService`, `GovernanceConfigMapper`                         |
 | `modules`        | `/modules`: `ModuleService`, `ModuleConfigMapper`                                    |
+| `flows`          | `/flows/settings`, the flow reads and `/topics/{name}/flows` (`FlowGraphStore`)       |
 | `users`          | `/admin/users`, `/admin/setup`: `AdminUserService`, `BootstrapUserSeeder`, `AdminSetup`, `AdminUserAuthenticator` |
 | `oauthclients`   | `/admin/oauth-clients`: `OAuthClientService`, `OAuthClientConfigMapper`              |
 | `authentication` | `AuthenticationProviderRegistry`, the provider context and settings                  |

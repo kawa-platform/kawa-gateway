@@ -4,11 +4,13 @@ import io.jonasg.kawa.config.AdminAuthConfig;
 import io.jonasg.kawa.config.AdminConfig;
 import io.jonasg.kawa.core.InterceptorPipeline;
 import io.jonasg.kawa.core.cluster.MetadataCache;
+import io.jonasg.kawa.dataflows.FlowGraphStore;
 import io.jonasg.kawa.http.health.HealthProbe;
 import io.jonasg.kawa.server.plugin.PluginLoader;
 import io.jonasg.kawa.virtualtopic.filter.SchemaRegistries;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -43,7 +45,8 @@ class AdminSurfaceTest {
                     public Optional<Duration> timeSinceClusterRefresh() {
                         return Optional.empty();
                     }
-                }, new GatewayCluster("default", cache), SchemaRegistries.NONE);
+                }, new GatewayCluster("default", cache), SchemaRegistries.NONE,
+                new FlowGraphStore(Clock.systemUTC(), () -> Duration.ofDays(30)));
 
         // when
         admin.start();

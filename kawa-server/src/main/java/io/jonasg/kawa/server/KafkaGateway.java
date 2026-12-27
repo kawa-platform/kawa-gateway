@@ -14,6 +14,11 @@ import io.jonasg.kawa.server.plugin.PluginLoader;
 import io.jonasg.kawa.core.InterceptorPipeline;
 import io.jonasg.kawa.core.cluster.MetadataCache;
 import io.jonasg.kawa.core.metrics.GatewayMetrics;
+import io.jonasg.kawa.dataflows.FlowCapture;
+import io.jonasg.kawa.dataflows.FlowFlusher;
+import io.jonasg.kawa.dataflows.FlowGraphStore;
+import io.jonasg.kawa.dataflows.FlowInterceptor;
+import io.jonasg.kawa.dataflows.TickingClock;
 import io.jonasg.kawa.protocol.kafka.ApiVersionsResponseBuilder;
 import io.jonasg.kawa.protocol.kafka.KafkaApiRegistry;
 import io.jonasg.kawa.protocol.kafka.KafkaBodyCodec;
@@ -51,6 +56,7 @@ import org.slf4j.LoggerFactory;
 
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -78,6 +84,11 @@ public final class KafkaGateway implements Gateway {
     private final MetadataCache cache = new MetadataCache();
 
     private GatewayMetrics metrics;
+    private @Nullable TickingClock clock;
+    private FlowCapture flowCapture;
+    private FlowGraphStore flowGraph;
+    private @Nullable FlowsTopicReader flowsTopicReader;
+    private @Nullable FlowsTopicFlusher flowsTopicFlusher;
     private KafkaBodyCodec codec;
     private ApiVersionsResponseBuilder apiVersionsBuilder;
     private DynamicGatewayState dynamicState;
@@ -154,6 +165,9 @@ public final class KafkaGateway implements Gateway {
 
         // Shared infrastructure
         metrics = new GatewayMetrics(config.metrics().enabled() ? prometheusRegistry() : new SimpleMeterRegistry());
+        clock = new TickingClock();
+        flowCapture = new FlowCapture(clock, metrics.registry(),
+                () -> dynamicState.configManager().getActiveConfigOrEmpty().dataFlows().retentionDuration());
         var kawaApiRegistry = KafkaApiRegistry.create();
         codec = new KafkaBodyCodec(kawaApiRegistry);
         apiVersionsBuilder = new ApiVersionsResponseBuilder(SupportedVersions.from(kawaApiRegistry));
@@ -200,7 +214,19 @@ public final class KafkaGateway implements Gateway {
         RequestPipeline requestPipeline = buildPipeline(dynamicState, advertisedByListener, defaultAdvertised, topicDescriber);
 
         // Dynamic config from the config topic (blocks until caught up)
-        dynamicState.start(requestPipeline.pipeline());
+        var flowsTopicProvisioner = new FlowsTopicProvisioner(topicDescriber, config.flowsTopic());
+        flowGraph = new FlowGraphStore(Clock.systemUTC(),
+                () -> dynamicState.configManager().getActiveConfigOrEmpty().dataFlows().retentionDuration());
+        var topicReader = new FlowsTopicReader(bootstrapServers, config.flowsTopic(), brokerSecurity, flowGraph);
+        flowsTopicReader = topicReader;
+        var topicFlusher = new FlowsTopicFlusher(bootstrapServers, config.flowsTopic(), brokerSecurity, flowCapture,
+                new FlowFlusher(flowGraph, metrics.registry()));
+        flowsTopicFlusher = topicFlusher;
+        dynamicState.start(requestPipeline.pipeline(), applied -> {
+            flowsTopicProvisioner.apply(applied);
+            topicReader.apply(applied);
+            topicFlusher.apply(applied);
+        });
         warnWhenRbacHasNoAcls(dynamicState);
 
         // Broker connections (metadata client) - the same static bootstrap that hosts the
@@ -224,7 +250,8 @@ public final class KafkaGateway implements Gateway {
             healthServer.stop();
             admin = new AdminSurface(config.admin(), dynamicState, cache, connections.metadataClient(), bootstrapServers,
                     brokerSecurity, authenticationProviders, healthProbe,
-                    new GatewayCluster(Objects.requireNonNull(config.defaultClusterName()), cache), schemaRegistries);
+                    new GatewayCluster(Objects.requireNonNull(config.defaultClusterName()), cache), schemaRegistries,
+                    flowGraph);
             if (prometheus != null && !ownMetricsPort) {
                 MetricsRoutes.register(admin.router(), prometheus::scrape);
             }
@@ -256,6 +283,13 @@ public final class KafkaGateway implements Gateway {
         if (dynamicState != null) {
             dynamicState.close();
         }
+        // before the reader, which empties the graph the flusher compares against
+        if (flowsTopicFlusher != null) {
+            flowsTopicFlusher.close();
+        }
+        if (flowsTopicReader != null) {
+            flowsTopicReader.close();
+        }
         if (connections != null) {
             connections.close();
         }
@@ -274,6 +308,9 @@ public final class KafkaGateway implements Gateway {
         if (prometheus != null) {
             prometheus.close();
             prometheus = null;
+        }
+        if (clock != null) {
+            clock.close();
         }
     }
 
@@ -294,6 +331,16 @@ public final class KafkaGateway implements Gateway {
 
     public int boundPort() {
         return listeners.getFirst().boundPort();
+    }
+
+    /// The flow capture of the data flows module. Only after [#start].
+    public FlowCapture flowCapture() {
+        return flowCapture;
+    }
+
+    /// The flow graph read from the flows topic, empty while the data flows module is off. Only after [#start].
+    public FlowGraphStore flowGraph() {
+        return flowGraph;
     }
 
     /// The bound port of the admin HTTP server, or `-1` when the admin surface is disabled.
@@ -331,6 +378,7 @@ public final class KafkaGateway implements Gateway {
         var pipeline = InterceptorPipeline.builder()
                 .module(ModuleId.RBAC, new AuthorizationInterceptor(state.authorizer(), state.virtualTopics()))
                 .module(ModuleId.GOVERNANCE, new GovernanceInterceptor(() -> governance, topics, state.virtualTopics()::toPhysical))
+                .module(ModuleId.DATA_FLOWS, new FlowInterceptor(flowCapture, state.virtualTopics(), fetchSessions))
                 .module(ModuleId.VIRTUAL_TOPICS, new VirtualTopicInterceptor(state.virtualTopics(), fetchSessions))
                 .always(new BrokerEndpointInterceptor(advertisedByListener, defaultAdvertised))
                 .build();

@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 /// @param modules       gateway modules switched on or off, keyed by [ModuleId#id]. An entry with no value
 ///                      is dropped, so that module has its default ([ModuleConfig#stateOf])
 /// @param oauthClients  OAuth clients MCP clients sign in with, keyed by [OAuthClientConfig#id]
+/// @param dataFlows     settings of the data flows module
 public record DynamicConfig(
         @JsonDeserialize(using = VirtualTopicMapDeserializer.class) Map<String, VirtualTopicConfig> virtualTopics,
         AuthConfig auth,
@@ -26,7 +27,8 @@ public record DynamicConfig(
         GovernanceConfig governance,
         Map<String, AdminUserConfig> adminUsers,
         Map<String, ModuleConfig> modules,
-        Map<String, OAuthClientConfig> oauthClients) {
+        Map<String, OAuthClientConfig> oauthClients,
+        DataFlowsConfig dataFlows) {
 
     public DynamicConfig {
         if (virtualTopics == null) {
@@ -45,6 +47,9 @@ public record DynamicConfig(
             adminUsers = Map.of();
         }
         modules = withoutEmptyEntries(modules);
+        if (dataFlows == null) {
+            dataFlows = new DataFlowsConfig(null);
+        }
         if (oauthClients == null) {
             oauthClients = Map.of();
         }
@@ -69,7 +74,18 @@ public record DynamicConfig(
             RbacConfig rbac,
             GovernanceConfig governance,
             Map<String, AdminUserConfig> adminUsers) {
-        this(virtualTopics, auth, rbac, governance, adminUsers, null, null);
+        this(virtualTopics, auth, rbac, governance, adminUsers, null, null, null);
+    }
+
+    public DynamicConfig(
+            Map<String, VirtualTopicConfig> virtualTopics,
+            AuthConfig auth,
+            RbacConfig rbac,
+            GovernanceConfig governance,
+            Map<String, AdminUserConfig> adminUsers,
+            Map<String, ModuleConfig> modules,
+            Map<String, OAuthClientConfig> oauthClients) {
+        this(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients, null);
     }
 
     /// A fully-defaulted, empty dynamic config: no virtual topics, no RBAC, no client auth.
@@ -123,6 +139,11 @@ public record DynamicConfig(
     /// Returns a new [DynamicConfig] with the global governance exemption `name` removed.
     public DynamicConfig removeGovernanceExemption(String name) {
         return copyWith(virtualTopics, auth, rbac, governance().removeExemption(name));
+    }
+
+    /// Returns a new [DynamicConfig] with the [DataFlowsConfig] section replaced.
+    public DynamicConfig updateDataFlows(DataFlowsConfig dataFlows) {
+        return new DynamicConfig(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients, dataFlows);
     }
 
     /// Returns a new [DynamicConfig] with the virtual topics map replaced.
@@ -191,15 +212,15 @@ public record DynamicConfig(
     }
 
     private DynamicConfig withAdminUsers(Map<String, AdminUserConfig> adminUsers) {
-        return new DynamicConfig(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients);
+        return new DynamicConfig(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients, dataFlows);
     }
 
     private DynamicConfig withModules(Map<String, ModuleConfig> modules) {
-        return new DynamicConfig(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients);
+        return new DynamicConfig(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients, dataFlows);
     }
 
     private DynamicConfig withOAuthClients(Map<String, OAuthClientConfig> oauthClients) {
-        return new DynamicConfig(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients);
+        return new DynamicConfig(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients, dataFlows);
     }
 
     private DynamicConfig copyWith(
@@ -208,6 +229,6 @@ public record DynamicConfig(
             RbacConfig rbac,
             GovernanceConfig governance
     ) {
-        return new DynamicConfig(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients);
+        return new DynamicConfig(virtualTopics, auth, rbac, governance, adminUsers, modules, oauthClients, dataFlows);
     }
 }

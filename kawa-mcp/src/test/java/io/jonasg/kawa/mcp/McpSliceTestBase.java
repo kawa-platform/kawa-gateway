@@ -11,6 +11,7 @@ import io.jonasg.kawa.core.cluster.MetadataCache;
 import io.jonasg.kawa.core.cluster.MetadataSnapshot;
 import io.jonasg.kawa.core.cluster.PartitionMetadata;
 import io.jonasg.kawa.core.cluster.TopicMetadata;
+import io.jonasg.kawa.dataflows.FlowGraphStore;
 import io.jonasg.kawa.governance.GovernancePolicy;
 import io.jonasg.kawa.http.AdminHttpServer;
 import io.jonasg.kawa.http.AdminServices;
@@ -30,6 +31,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -89,6 +91,7 @@ public abstract class McpSliceTestBase {
                 new GovernancePolicy(new GovernanceConfig(null)),
                 brokerAdmin,
                 FakeSchemaRegistries.PRESENT,
+                new FlowGraphStore(Clock.systemUTC(), () -> Duration.ofDays(30)),
                 AdminAuthConfig.none(),
                 PUBLIC_URL,
                 _ -> null
@@ -105,7 +108,9 @@ public abstract class McpSliceTestBase {
                 adminServices.setup(),
                 adminServices.modules(),
                 adminServices.oauthClients(),
-                adminServices.oauthClientDirectory()
+                adminServices.oauthClientDirectory(),
+                adminServices.flowSettings(),
+                adminServices.flowGraph()
         );
         var authenticationProviders = new AuthenticationProviderRegistry();
         new BuiltInAuthenticationPlugin().register(authenticationProviders::register);

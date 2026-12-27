@@ -69,7 +69,7 @@ The build dependency direction is: `kawa-config` → `kawa-core` and
 core/config/virtual-topic; `kawa-governance` depends on core/config; `kawa-broker` depends on governance (the broker-facing
 topic port and its Kafka AdminClient implementation, plus the read-only `RecordReader` port, whose `KafkaRecordReader`
 reads with a group-less, non-committing consumer per session); `kawa-http-admin` depends on
-core/config/governance/broker/virtual-topic; `kawa-mcp` depends on http-admin; `kawa-server` assembles the runtime modules; and
+core/config/governance/broker/virtual-topic/data-flows; `kawa-mcp` depends on http-admin; `kawa-server` assembles the runtime modules; and
 `kawa-integration-tests` depends on `kawa-server`. `kawa-test-support` is consumed with `test` scope only; it may
 depend on production modules such as `kawa-config` or `kawa-broker` (for `FakeBrokerAdmin`), but never on a module that uses it.
 `kawa-coverage` (pom only) depends on every production module and `kawa-integration-tests`; it only builds the aggregate JaCoCo report.
@@ -82,6 +82,18 @@ depend on production modules such as `kawa-config` or `kawa-broker` (for `FakeBr
 - `kawa-core`: `GatewayContext`, interceptors.
 - `kawa-virtual-topic`: `VirtualTopicInterceptor` + per-API transforms; owns `VirtualTopicManager`
   (the virtual-to-physical mapping state).
+- `kawa-data-flows`: `FlowInterceptor` captures who writes and reads which topic (structure and activity, no rates) while the `data-flows` module
+  is on (after RBAC and governance, before virtual topics); `FlowCapture` keeps one set of cells per event-loop thread
+  (no lock, no CAS, no allocation per cell lookup or touch) and `snapshot()` merges them. `Transactions` follows each
+  `(principal, transactional.id)` through InitProducerId, Produce, AddPartitionsToTxn, TxnOffsetCommit and EndTxn and turns a committed
+  one into exact topic → topic lineage. Group requests tell `ClientGroups` the consumer group of a client (principal, raw
+  `client.id`, host), and `snapshot()` puts it on the reads. `FlowGraphStore` is the read
+  side: the records of the flows topic (read by kawa-server's `FlowsTopicReader` while the module is on), answered as a
+  `FlowGraph` with inferred lineage. It folds Kafka Streams internal topics into
+  their application (`InternalTopics`) and leaves system topics out. `FlowFlusher` is the write side: every 30 s kawa-server's
+  `FlowsTopicFlusher` sends what it returns for a `snapshot()` (edge records and
+  tombstones) with a plain idempotent producer, once `FlowsTopicReader` has read the topic to the end. It compares
+  against what the store read back, so a failed write needs no retry.
 - `kawa-protocol-kafka`: `KafkaApiRegistry` — the decoded API/version table; APIs not registered pass through ungated.
 - `kawa-rbac`: `AuthorizationInterceptor` + per-API `AuthorizationCheck`s. One check per gate shape; RBAC is
   **on by default** and **default-deny**. It may be explicitly disabled, and doing so removes authorization

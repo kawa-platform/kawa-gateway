@@ -21,6 +21,7 @@ import java.util.Properties;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -80,6 +81,8 @@ public final class DynamicConfigManager implements DynamicConfigRepository, Auto
     private volatile long lastAppliedOffset = -1L;
     private volatile long consumedPosition = 0L;
     private volatile @Nullable Committed lastCommitted;
+    private volatile Consumer<DynamicConfig> onApplied = _ -> {
+    };
 
     public DynamicConfigManager(
             String bootstrapServers,
@@ -164,6 +167,11 @@ public final class DynamicConfigManager implements DynamicConfigRepository, Auto
                 this::consumedUpTo);
     }
 
+    /// Calls `onApplied` with every snapshot applied from now on; it must not block or throw.
+    void onApplied(Consumer<DynamicConfig> onApplied) {
+        this.onApplied = onApplied;
+    }
+
     /// Applies a snapshot to the mutable consumers. Package-private so the wiring is
     /// testable without a broker.
     void apply(DynamicConfig config) {
@@ -199,6 +207,7 @@ public final class DynamicConfigManager implements DynamicConfigRepository, Auto
         virtualTopics.publish(prepared.virtualTopics());
         saslAuthenticator.reload(config.auth());
         pipeline.reload(config.modules()); // last: switching RBAC off is fail-open
+        onApplied.accept(config);
     }
 
     /// Compiles every section of `config` that can be invalid, without changing what any consumer

@@ -5,6 +5,7 @@ import io.netty.channel.Channel;
 import org.apache.kafka.common.security.auth.SecurityProtocol;
 import org.jspecify.annotations.Nullable;
 
+import java.net.InetSocketAddress;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -29,6 +30,7 @@ public final class ClientSession {
     private final Map<Integer, ByteBuf> pendingResponses = new HashMap<>();
     private final @Nullable String listenerName;
     private String principal;
+    private final @Nullable String host;
 
     /// A session that is not tied to a listener's security: no SASL is required or accepted.
     public ClientSession(Channel channel) {
@@ -48,6 +50,12 @@ public final class ClientSession {
         this.channel = channel;
         this.securityProtocol = securityProtocol;
         this.listenerName = listenerName;
+        this.host = channel != null && channel.remoteAddress() instanceof InetSocketAddress address ? address.getHostString() : null;
+    }
+
+    /// The address the client connected from, or `null` when it is not known.
+    public @Nullable String host() {
+        return host;
     }
 
     public @Nullable String listenerName() {
