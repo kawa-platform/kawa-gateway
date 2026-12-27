@@ -23,6 +23,8 @@ import org.apache.kafka.common.message.EndTxnRequestData;
 import org.apache.kafka.common.message.EndTxnResponseData;
 import org.apache.kafka.common.message.FetchRequestData;
 import org.apache.kafka.common.message.FetchResponseData;
+import org.apache.kafka.common.message.HeartbeatRequestData;
+import org.apache.kafka.common.message.HeartbeatResponseData;
 import org.apache.kafka.common.message.InitProducerIdRequestData;
 import org.apache.kafka.common.message.InitProducerIdResponseData;
 import org.apache.kafka.common.message.JoinGroupRequestData;
@@ -273,6 +275,17 @@ final class FlowHarness {
         void syncGroup(String group) {
             var data = new SyncGroupRequestData().setGroupId(group).setProtocolType("consumer");
             send(SYNC_GROUP, (short) 5, data, SyncGroupResponseData::new);
+        }
+
+        /// A classic consumer's Heartbeat, answered successfully.
+        void classicHeartbeat(String group) {
+            classicHeartbeat(Errors.NONE, group);
+        }
+
+        /// A classic consumer's Heartbeat, answered with `error`.
+        void classicHeartbeat(Errors error, String group) {
+            var data = new HeartbeatRequestData().setGroupId(group).setGenerationId(1).setMemberId("member-1");
+            send(ApiKeys.HEARTBEAT.id, (short) 4, data, () -> new HeartbeatResponseData().setErrorCode(error.code()));
         }
 
         /// A KIP-848 heartbeat. `topics` is `null` when the subscription did not change since the last one.
