@@ -33,6 +33,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -61,6 +63,12 @@ public abstract class McpSliceTestBase {
     protected FakeRecordReader records = new FakeRecordReader();
     /// The schema registry `peek_records` decodes Avro values with.
     protected SchemaRegistries schemaRegistries = FakeSchemaRegistries.PRESENT;
+
+    /// The time the flow graph is read at.
+    public static final Instant FLOWS_NOW = Instant.parse("2026-12-15T12:00:00Z");
+    /// The flow graph the tools read; fill it with [FlowRecordMother]. The data flows module is off until a test
+    /// switches it on in [#config].
+    protected FlowGraphStore flowGraph = new FlowGraphStore(Clock.fixed(FLOWS_NOW, ZoneOffset.UTC), () -> Duration.ofDays(30));
 
     private final HttpClient client = HttpClient.newHttpClient();
     private @Nullable AdminServices services;
@@ -91,7 +99,7 @@ public abstract class McpSliceTestBase {
                 new GovernancePolicy(new GovernanceConfig(null)),
                 brokerAdmin,
                 FakeSchemaRegistries.PRESENT,
-                new FlowGraphStore(Clock.systemUTC(), () -> Duration.ofDays(30)),
+                flowGraph,
                 AdminAuthConfig.none(),
                 PUBLIC_URL,
                 _ -> null

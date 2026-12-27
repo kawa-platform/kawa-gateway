@@ -1,5 +1,7 @@
 package io.jonasg.kawa.dataflows;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -29,6 +31,11 @@ public final class Flows {
 
     public FlowGraph graph() {
         return graph;
+    }
+
+    /// The principal behind an application node of the graph, `null` for any other node.
+    public @Nullable String principal(String node) {
+        return principals.get(node);
     }
 
     /// The identities behind each application node that `edges` touch, taken from those edges and from the

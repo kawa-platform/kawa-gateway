@@ -9,6 +9,8 @@ import io.jonasg.kawa.mcp.describeconsumergroup.DescribeConsumerGroupMcpTool;
 import io.jonasg.kawa.mcp.describeconsumergroup.ConsumerGroupMcpResource;
 import io.jonasg.kawa.mcp.describetopic.DescribeTopicMcpTool;
 import io.jonasg.kawa.mcp.describetopic.TopicMcpResource;
+import io.jonasg.kawa.mcp.flows.GetApplicationFlowsMcpTool;
+import io.jonasg.kawa.mcp.flows.GetTopicFlowsMcpTool;
 import io.jonasg.kawa.mcp.listconsumergroups.ConsumerGroupsMcpResource;
 import io.jonasg.kawa.mcp.listconsumergroups.ListConsumerGroupsMcpTool;
 import io.jonasg.kawa.mcp.listtopics.ListTopicsMcpTool;
@@ -59,7 +61,9 @@ public final class KawaMcpServer implements AutoCloseable {
                         new DescribeTopicMcpTool(mapper, services.topics()),
                         new ListConsumerGroupsMcpTool(mapper, services.consumerGroups()),
                         new DescribeConsumerGroupMcpTool(mapper, services.consumerGroups()),
-                        new PeekRecordsMcpTool(mapper, services.topics(), recordReader, schemaRegistries)
+                        new PeekRecordsMcpTool(mapper, services.topics(), recordReader, schemaRegistries),
+                        new GetTopicFlowsMcpTool(mapper, services.flowGraph(), services.modules()),
+                        new GetApplicationFlowsMcpTool(mapper, services.flowGraph(), services.modules())
                 ),
                 List.of(
                         new TopicsMcpResource(mapper, services.topics()),
