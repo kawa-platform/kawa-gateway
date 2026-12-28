@@ -10,8 +10,10 @@ import io.jonasg.kawa.virtualtopic.mapping.HeaderMappings;
 import io.jonasg.kawa.virtualtopic.mapping.ValueMapping;
 import io.jonasg.kawa.virtualtopic.mapping.ValueMappings;
 import io.jonasg.kawa.virtualtopic.mapping.VirtualTopicRecordTransformer;
+import org.apache.kafka.common.Uuid;
 import org.jspecify.annotations.Nullable;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -22,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 /// Maintains the virtual-to-physical virtual-topic map, along with each virtual topic's
 /// optional consume filter configuration.
@@ -122,6 +125,17 @@ public final class VirtualTopicManager {
                 .stream()
                 .filter(virtualTopic -> Objects.equals(name, virtualTopic.name))
                 .findFirst();
+    }
+
+    /// The topic id clients see for the virtual topic `virtual` on the physical topic with id `physicalId`. Clients
+    /// require ids to be unique per name. Derived from those two alone, so every gateway replica answers the same one.
+    /// A name-based (version 3) UUID is never one of Kafka's reserved ids. A topic without an id stays without one.
+    public static Uuid topicId(String virtual, Uuid physicalId) {
+        if (Uuid.ZERO_UUID.equals(physicalId)) {
+            return Uuid.ZERO_UUID;
+        }
+        UUID id = UUID.nameUUIDFromBytes((physicalId + "/" + virtual).getBytes(StandardCharsets.UTF_8));
+        return new Uuid(id.getMostSignificantBits(), id.getLeastSignificantBits());
     }
 
     /// Maps a client-visible name to the physical topic name the broker must see.

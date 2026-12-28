@@ -36,13 +36,13 @@ class ApiVersionsResponseBuilderTest {
         assertThat(result.data().errorCode()).isZero();
 
         ApiVersionsResponseData.ApiVersion metadata = find(result.data(), (short) 3);
-        assertThat(metadata.maxVersion()).isEqualTo((short) 8); // our max, not broker 12
+        assertThat(metadata.maxVersion()).isEqualTo((short) 11); // our max, not broker 12
 
         ApiVersionsResponseData.ApiVersion produce = find(result.data(), (short) 0);
         assertThat(produce.maxVersion()).isEqualTo((short) 12); // our max, not broker 13 (topic ids)
 
         ApiVersionsResponseData.ApiVersion offsetCommit = find(result.data(), (short) 8);
-        assertThat(offsetCommit.maxVersion()).isEqualTo((short) 7); // broker caps at 7
+        assertThat(offsetCommit.maxVersion()).isEqualTo((short) 8); // broker max, not our 9
 
         // DescribeUserScramCredentials (50) is not registered
         ApiVersionsResponseData.ApiVersion passthrough = find(result.data(), (short) 50);

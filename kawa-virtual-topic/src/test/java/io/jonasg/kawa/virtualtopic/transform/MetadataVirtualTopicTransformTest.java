@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -109,8 +111,67 @@ class MetadataVirtualTopicTransformTest {
                 .containsExactlyInAnyOrder("crm.orders", "orders-eu");
         var physical = response.topics().stream().filter(t -> t.name().equals("crm.orders")).findFirst().orElseThrow();
         var virtual = response.topics().stream().filter(t -> t.name().equals("orders-eu")).findFirst().orElseThrow();
-        assertThat(virtual.topicId()).isEqualTo(physical.topicId()).isEqualTo(ORDERS_ID);
+        assertThat(physical.topicId()).isEqualTo(ORDERS_ID);
+        assertThat(virtual.topicId()).isNotIn(ORDERS_ID, Uuid.ZERO_UUID);
         assertThat(virtual.partitions()).isEqualTo(physical.partitions()).hasSize(1);
+    }
+
+    /// The topic ids a list-all on a new gateway instance answers, by name, when the broker reports `physicalId`.
+    private static Map<String, Uuid> listedIds(Uuid physicalId) {
+        var transform = new MetadataVirtualTopicTransform(virtualTopics());
+        var context = context();
+        transform.onRequest(context, new MetadataRequestData().setTopics(null));
+        var response = brokerAnswer();
+        response.topics().iterator().next().setTopicId(physicalId);
+        transform.onResponse(context, response);
+        return response.topics().stream().collect(Collectors.toMap(
+                MetadataResponseData.MetadataResponseTopic::name, MetadataResponseData.MetadataResponseTopic::topicId));
+    }
+
+    @Test
+    void answersTheSameTopicIdsFromSeparateGatewayInstances() {
+        assertThat(listedIds(ORDERS_ID))
+                .withFailMessage(() -> "Two gateway instances did not answer the same topic ids")
+                .isEqualTo(listedIds(ORDERS_ID));
+    }
+
+    @Test
+    void answersADifferentTopicIdForEveryNameOfAPhysicalTopic() {
+        // when
+        var ids = listedIds(ORDERS_ID);
+
+        // then
+        assertThat(ids.values())
+                .withFailMessage(() -> "Names on one physical topic share a topic id: " + ids)
+                .hasSize(3)
+                .doesNotHaveDuplicates()
+                .doesNotContain(Uuid.ZERO_UUID);
+    }
+
+    @Test
+    void answersANewVirtualTopicIdOnceThePhysicalTopicIsRecreated() {
+        // given
+        var before = listedIds(ORDERS_ID);
+
+        // when
+        var after = listedIds(Uuid.randomUuid());
+
+        // then
+        assertThat(after.get("orders-eu"))
+                .withFailMessage(() -> "'orders-eu' kept its topic id after its physical topic was recreated")
+                .isNotEqualTo(before.get("orders-eu"));
+    }
+
+    @Test
+    void answersNoTopicIdWhenTheBrokerReportsNone() {
+        // when
+        var ids = listedIds(Uuid.ZERO_UUID);
+
+        // then
+        assertThat(ids.values())
+                .withFailMessage(() -> "A topic id was made up although the broker reports none: " + ids)
+                .hasSize(3)
+                .containsOnly(Uuid.ZERO_UUID);
     }
 
     @Test

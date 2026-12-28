@@ -3,12 +3,13 @@ package io.jonasg.kawa.virtualtopic.transform;
 import io.jonasg.kawa.core.GatewayContext;
 import io.jonasg.kawa.virtualtopic.VirtualTopicManager;
 import io.jonasg.kawa.virtualtopic.VirtualTopicState;
+import org.apache.kafka.common.Uuid;
 import org.apache.kafka.common.message.MetadataRequestData;
 import org.apache.kafka.common.message.MetadataResponseData;
 
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 public final class MetadataVirtualTopicTransform
@@ -57,22 +58,35 @@ public final class MetadataVirtualTopicTransform
             if (state.keepsName(topic) || !virtualTopics.hasVirtualTopic(topic.name())) {
                 continue;
             }
-            List<String> names = new ArrayList<>();
-            names.add(topic.name());
-            names.addAll(virtualTopics.toVirtual(topic.name()));
+            String physical = topic.name();
+            Uuid physicalId = topic.topicId();
+            // A set: a virtual topic may carry the name of its physical topic.
+            Set<String> names = new LinkedHashSet<>();
+            names.add(physical);
+            names.addAll(virtualTopics.toVirtual(physical));
             names.removeIf(name -> state.isHidden(name) || !state.wasRequested(name));
             if (names.isEmpty()) {
                 data.topics().remove(topic);
                 continue;
             }
-            for (String name : names.subList(1, names.size())) {
+            String first = names.iterator().next();
+            names.remove(first);
+            for (String name : names) {
                 data.topics().add(new MetadataResponseData.MetadataResponseTopic()
                         .setName(name)
-                        .setTopicId(topic.topicId())
+                        .setTopicId(topicId(name, physical, physicalId))
                         .setIsInternal(topic.isInternal())
                         .setPartitions(topic.partitions()));
             }
-            topic.setName(names.getFirst());
+            topic.setName(first);
+            topic.setTopicId(topicId(first, physical, physicalId));
         }
+    }
+
+    private Uuid topicId(String name, String physical, Uuid physicalId) {
+        return virtualTopics.virtualTopic(name)
+                .filter(virtual -> virtual.physical().equals(physical))
+                .map(_ -> VirtualTopicManager.topicId(name, physicalId))
+                .orElse(physicalId);
     }
 }
