@@ -21,6 +21,7 @@ import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.util.concurrent.GlobalEventExecutor;
+import org.apache.kafka.common.Uuid;
 import org.apache.kafka.common.message.ApiVersionsResponseData;
 import org.apache.kafka.common.message.MetadataResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
@@ -30,8 +31,12 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,6 +46,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 class MetadataClientTest {
+
+    private static final Uuid TOPIC_ID = Uuid.randomUuid();
 
     @Test
     void connectWithRetryWaitsForBrokerToComeUp() throws Exception {
@@ -238,6 +245,46 @@ class MetadataClientTest {
     }
 
     @Test
+    void asksForMetadataWithTopicIdsWhenTheBrokerSupportsThem() throws Exception {
+        assertMetadataVersionAsked(13, (short) 11, Optional.of(new UUID(TOPIC_ID.getMostSignificantBits(), TOPIC_ID.getLeastSignificantBits())));
+    }
+
+    @Test
+    void asksForMetadataVersion8WhenTheBrokerHasNoTopicIds() throws Exception {
+        assertMetadataVersionAsked(9, (short) 8, Optional.empty());
+    }
+
+    /// A client of a broker supporting Metadata up to `brokerMax` asks for version `expected` and caches `topicId`.
+    private static void assertMetadataVersionAsked(int brokerMax, short expected, Optional<UUID> topicId) throws Exception {
+        // given
+        var group = new NioEventLoopGroup(1);
+        var codec = new KafkaBodyCodec(KafkaApiRegistry.create());
+        var asked = new ConcurrentLinkedQueue<Short>();
+        Channel broker = startBroker(group, codec, Set.of("orders"), Integer.MAX_VALUE, 0,
+                new DefaultChannelGroup(GlobalEventExecutor.INSTANCE), (short) brokerMax, asked);
+        int port = ((InetSocketAddress) broker.localAddress()).getPort();
+        var cache = new MetadataCache();
+        var metrics = new GatewayMetrics(new SimpleMeterRegistry());
+        var pool = new BrokerClientPool(group, codec, new InterceptorPipeline(List.of()), metrics, cache, "127.0.0.1", port);
+        var client = new MetadataClient(bootstrapAt(port), group, codec, cache, pool, metrics);
+
+        try {
+            // when
+            client.start();
+
+            // then
+            assertThat(asked)
+                    .withFailMessage(() -> "Metadata was not asked for with version " + expected + ": " + asked)
+                    .containsOnly(expected);
+            assertThat(cache.topicId("orders")).isEqualTo(topicId);
+        } finally {
+            client.stop();
+            broker.close().sync();
+            group.shutdownGracefully().sync();
+        }
+    }
+
+    @Test
     void refreshFailsWhenTheMetadataConnectionIsNotUp() {
         // given - a client that was never started
         var client = new MetadataClient(bootstrapAt(9092), null, null, new MetadataCache(), null, null);
@@ -278,6 +325,14 @@ class MetadataClientTest {
     /// added to `connections`, so a test can drop them all at once.
     private static Channel startBroker(NioEventLoopGroup group, KafkaBodyCodec codec, Set<String> topics, int metadataAnswers,
                                        int advertisedPort, ChannelGroup connections) throws InterruptedException {
+        return startBroker(group, codec, topics, metadataAnswers, advertisedPort, connections, null, new ConcurrentLinkedQueue<>());
+    }
+
+    /// As above, but ApiVersions reports Metadata up to `metadataMax` (nothing when `null`), and the version of
+    /// every Metadata request is added to `metadataVersions`.
+    private static Channel startBroker(NioEventLoopGroup group, KafkaBodyCodec codec, Set<String> topics, int metadataAnswers,
+                                       int advertisedPort, ChannelGroup connections, Short metadataMax,
+                                       Queue<Short> metadataVersions) throws InterruptedException {
         var responseHeaderCodec = new ResponseHeaderCodec();
         return new ServerBootstrap()
                 .group(group)
@@ -297,6 +352,9 @@ class MetadataClientTest {
                                 short apiVersion = request.getShort(request.readerIndex() + 2);
                                 int correlationId = request.getInt(request.readerIndex() + 4);
                                 request.release();
+                                if (apiKey == ApiKeys.METADATA.id) {
+                                    metadataVersions.add(apiVersion);
+                                }
                                 if (apiKey == ApiKeys.METADATA.id && metadataRequests.incrementAndGet() > metadataAnswers) {
                                     ctx.close();
                                     return;
@@ -304,7 +362,7 @@ class MetadataClientTest {
                                 int ownPort = ((InetSocketAddress) ctx.channel().localAddress()).getPort();
                                 Object body = apiKey == ApiKeys.METADATA.id
                                         ? metadata(topics, advertisedPort == 0 ? ownPort : advertisedPort)
-                                        : new ApiVersionsResponseData();
+                                        : apiVersions(metadataMax);
                                 short headerVersion = ApiKeys.forId(apiKey).responseHeaderVersion(apiVersion);
                                 ByteBuf out = ctx.alloc().buffer();
                                 responseHeaderCodec.encode(out, headerVersion, correlationId);
@@ -317,12 +375,21 @@ class MetadataClientTest {
                 .bind("127.0.0.1", 0).sync().channel();
     }
 
+    private static ApiVersionsResponseData apiVersions(Short metadataMax) {
+        var response = new ApiVersionsResponseData();
+        if (metadataMax != null) {
+            response.apiKeys().add(new ApiVersionsResponseData.ApiVersion()
+                    .setApiKey(ApiKeys.METADATA.id).setMinVersion((short) 0).setMaxVersion(metadataMax));
+        }
+        return response;
+    }
+
     private static MetadataResponseData metadata(Set<String> topics, int port) {
         var response = new MetadataResponseData().setClusterId("test-cluster");
         response.brokers().add(new MetadataResponseData.MetadataResponseBroker()
                 .setNodeId(1).setHost("127.0.0.1").setPort(port));
         topics.forEach(name -> {
-            var topic = new MetadataResponseData.MetadataResponseTopic().setName(name);
+            var topic = new MetadataResponseData.MetadataResponseTopic().setName(name).setTopicId(TOPIC_ID);
             topic.partitions().add(new MetadataResponseData.MetadataResponsePartition()
                     .setPartitionIndex(0).setLeaderId(1).setReplicaNodes(List.of(1)).setIsrNodes(List.of(1)));
             response.topics().add(topic);

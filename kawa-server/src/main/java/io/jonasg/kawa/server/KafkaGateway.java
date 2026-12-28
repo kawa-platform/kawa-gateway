@@ -379,7 +379,9 @@ public final class KafkaGateway implements Gateway {
                 .module(ModuleId.RBAC, new AuthorizationInterceptor(state.authorizer(), state.virtualTopics()))
                 .module(ModuleId.GOVERNANCE, new GovernanceInterceptor(() -> governance, topics, state.virtualTopics()::toPhysical))
                 .module(ModuleId.DATA_FLOWS, new FlowInterceptor(flowCapture, state.virtualTopics(), fetchSessions))
-                .module(ModuleId.VIRTUAL_TOPICS, new VirtualTopicInterceptor(state.virtualTopics(), fetchSessions))
+                .module(ModuleId.VIRTUAL_TOPICS, new VirtualTopicInterceptor(state.virtualTopics(), fetchSessions, cache,
+                        // the connections are started after the pipeline is built, but before it sees a request
+                        () -> connections.metadataClient().refresh()))
                 .always(new BrokerEndpointInterceptor(advertisedByListener, defaultAdvertised))
                 .build();
         return new RequestPipeline(pipeline, fetchSessions);

@@ -6,7 +6,9 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /// Thread-safe cache of the physical cluster topology, populated from decoded broker
 /// Metadata responses. Used by the router to pick the leader broker for a partition.
@@ -17,12 +19,18 @@ public final class MetadataCache {
 
     private final Map<String, TopicMetadata> topics = new ConcurrentHashMap<>();
     private final Map<Integer, BrokerNode> brokers = new ConcurrentHashMap<>();
+    private volatile Map<String, UUID> topicIds = Map.of();
+    private volatile Map<UUID, String> topicNames = Map.of();
     private volatile @Nullable String clusterId;
     private volatile @Nullable Long refreshedAtNanos;
 
     public void update(MetadataSnapshot snapshot) {
         topics.clear();
         topics.putAll(snapshot.topics());
+        // Replaced as a whole, so a lookup during a refresh never misses a topic both snapshots know.
+        var identified = snapshot.topics().values().stream().filter(topic -> topic.topicId() != null).toList();
+        topicIds = identified.stream().collect(Collectors.toUnmodifiableMap(TopicMetadata::name, TopicMetadata::topicId));
+        topicNames = identified.stream().collect(Collectors.toUnmodifiableMap(TopicMetadata::topicId, TopicMetadata::name));
         brokers.clear();
         brokers.putAll(snapshot.brokers());
         clusterId = snapshot.clusterId();
@@ -64,6 +72,16 @@ public final class MetadataCache {
             return -1;
         }
         return topic.partitions().getFirst().leaderId();
+    }
+
+    /// The id of `physicalTopic`, or empty if the topic is unknown or has none.
+    public Optional<UUID> topicId(String physicalTopic) {
+        return Optional.ofNullable(topicIds.get(physicalTopic));
+    }
+
+    /// The name of the topic with id `topicId`, or empty if unknown.
+    public Optional<String> topicName(UUID topicId) {
+        return Optional.ofNullable(topicNames.get(topicId));
     }
 
     public BrokerNode broker(int brokerId) {

@@ -4,6 +4,9 @@ import io.jonasg.kawa.core.GatewayContext;
 import io.jonasg.kawa.core.Interceptor;
 import io.jonasg.kawa.core.Request;
 import io.jonasg.kawa.core.Response;
+import io.jonasg.kawa.core.cluster.MetadataCache;
+import io.jonasg.kawa.core.cluster.MetadataRefresher;
+import io.jonasg.kawa.virtualtopic.transform.ConsumerGroupHeartbeatVirtualTopicTransform;
 import io.jonasg.kawa.virtualtopic.transform.AddPartitionsToTxnVirtualTopicTransform;
 import io.jonasg.kawa.virtualtopic.transform.AlterConfigsVirtualTopicTransform;
 import io.jonasg.kawa.virtualtopic.transform.CreateAclsVirtualTopicTransform;
@@ -31,6 +34,7 @@ import io.jonasg.kawa.virtualtopic.transform.TxnOffsetCommitVirtualTopicTransfor
 import io.jonasg.kawa.virtualtopic.transform.VirtualTopicTransformRegistry;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /// On the client-to-broker path it rewrites virtual
 /// topic names to their physical topics; on the broker-to-client path it maps them back.
@@ -49,10 +53,26 @@ public final class VirtualTopicInterceptor implements Interceptor {
             VirtualTopicManager virtualTopics,
             FetchSessionRegistry fetchSessions
     ) {
-        this.registry = defaultRegistry(virtualTopics, fetchSessions);
+        this(virtualTopics, fetchSessions, new MetadataCache(), () -> CompletableFuture.completedFuture(null));
     }
 
-    private static VirtualTopicTransformRegistry defaultRegistry(VirtualTopicManager virtualTopics, FetchSessionRegistry fetchSessions) {
+    /// @param cluster   resolves the topic ids ConsumerGroupHeartbeat names topics by
+    /// @param refresher fetches the metadata again when `cluster` does not know an assigned topic yet
+    public VirtualTopicInterceptor(
+            VirtualTopicManager virtualTopics,
+            FetchSessionRegistry fetchSessions,
+            MetadataCache cluster,
+            MetadataRefresher refresher
+    ) {
+        this.registry = defaultRegistry(virtualTopics, fetchSessions, cluster, refresher);
+    }
+
+    private static VirtualTopicTransformRegistry defaultRegistry(
+            VirtualTopicManager virtualTopics,
+            FetchSessionRegistry fetchSessions,
+            MetadataCache cluster,
+            MetadataRefresher refresher
+    ) {
         return new VirtualTopicTransformRegistry(List.of(
                 new MetadataVirtualTopicTransform(virtualTopics),
                 new ProduceVirtualTopicTransform(virtualTopics),
@@ -61,6 +81,7 @@ public final class VirtualTopicInterceptor implements Interceptor {
                 new OffsetCommitVirtualTopicTransform(virtualTopics),
                 new OffsetFetchVirtualTopicTransform(virtualTopics),
                 new JoinGroupVirtualTopicTransform(virtualTopics),
+                new ConsumerGroupHeartbeatVirtualTopicTransform(virtualTopics, new ConsumerGroupMemberRegistry(), cluster, refresher),
                 new CreateTopicVirtualTopicTransform(virtualTopics),
                 new CreatePartitionsVirtualTopicTransform(virtualTopics),
                 new DeleteTopicVirtualTopicTransform(virtualTopics),

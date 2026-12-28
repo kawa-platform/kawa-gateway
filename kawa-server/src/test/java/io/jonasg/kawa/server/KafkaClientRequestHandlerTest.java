@@ -85,8 +85,10 @@ class KafkaClientRequestHandlerTest {
         assertThat(data.apiKeys()).extracting(ApiVersionsResponseData.ApiVersion::apiKey)
                 .contains((short) KafkaApiRegistry.API_VERSIONS, (short) KafkaApiRegistry.METADATA,
                         (short) KafkaApiRegistry.PRODUCE, (short) KafkaApiRegistry.FETCH);
-        assertThat(data.apiKeys()).extracting(ApiVersionsResponseData.ApiVersion::maxVersion)
-                .contains((short) 8);
+        var metadata = data.apiKeys().find((short) KafkaApiRegistry.METADATA);
+        assertThat(metadata.maxVersion())
+                .withFailMessage(() -> "Metadata was not offered up to version 11: " + metadata)
+                .isEqualTo((short) 11);
 
         frame.release();
         encoded.release();

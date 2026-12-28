@@ -23,6 +23,7 @@ import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import org.apache.kafka.common.Uuid;
 import org.apache.kafka.common.message.ApiVersionsRequestData;
 import org.apache.kafka.common.message.ApiVersionsResponseData;
 import org.apache.kafka.common.message.MetadataRequestData;
@@ -39,6 +40,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,6 +66,10 @@ public final class MetadataClient implements MetadataRefresher {
     private static final Logger log = LoggerFactory.getLogger(MetadataClient.class);
     private static final short API_VERSIONS = 18;
     private static final short METADATA = 3;
+    /// Metadata carries topic ids from v10 on; v8 is what brokers without them are asked for.
+    private static final short METADATA_WITHOUT_TOPIC_IDS = 8;
+    private static final short METADATA_WITH_TOPIC_IDS = 10;
+    private static final short METADATA_MAX = 11;
     private static final long REFRESH_SECONDS = 10;
     private static final long INITIAL_METADATA_TIMEOUT_SECONDS = 30;
     private static final long INITIAL_BACKOFF_MILLIS = 500;
@@ -160,9 +166,9 @@ public final class MetadataClient implements MetadataRefresher {
         var refreshed = new CompletableFuture<Void>();
         current.inFlightRefreshes().add(refreshed);
         refreshed.whenComplete((_, _) -> current.inFlightRefreshes().remove(refreshed));
-        sendMetadata(current, frame -> {
+        sendMetadata(current, (frame, version) -> {
             try {
-                onMetadataResponse(frame);
+                onMetadataResponse(frame, version);
                 refreshed.complete(null);
             } catch (RuntimeException e) {
                 refreshed.completeExceptionally(e);
@@ -306,9 +312,15 @@ public final class MetadataClient implements MetadataRefresher {
         if (!running || connection != conn || !conn.channel().isActive()) {
             return;
         }
+        // Metadata follows the ApiVersions response, which decides the version to ask for.
         sendApiVersions(conn);
-        sendMetadata(conn, this::onMetadataResponse);
         conn.channel().eventLoop().schedule(() -> scheduledRefresh(conn), REFRESH_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /// A Metadata response frame is decoded with the version it was asked for.
+    private interface MetadataResponseConsumer {
+
+        void accept(ByteBuf frame, short version);
     }
 
     private void sendApiVersions(Connection conn) {
@@ -316,16 +328,27 @@ public final class MetadataClient implements MetadataRefresher {
                 .setClientSoftwareName("kawa-gateway")
                 .setClientSoftwareVersion("0.1.0");
         int correlationId = correlationIds.incrementAndGet();
-        conn.pending().put(correlationId, this::onApiVersionsResponse);
+        conn.pending().put(correlationId, frame -> {
+            onApiVersionsResponse(frame);
+            sendMetadata(conn, this::onMetadataResponse);
+        });
         write(conn.channel(), API_VERSIONS, (short) 3, correlationId, request);
     }
 
-    private void sendMetadata(Connection conn, Consumer<ByteBuf> onResponse) {
+    private short metadataVersion() {
+        VersionRange broker = brokerRanges.get(METADATA);
+        return broker == null || broker.max() < METADATA_WITH_TOPIC_IDS
+                ? METADATA_WITHOUT_TOPIC_IDS
+                : (short) Math.min(broker.max(), METADATA_MAX);
+    }
+
+    private void sendMetadata(Connection conn, MetadataResponseConsumer onResponse) {
         // A null `topics` array requests metadata for ALL topics; an empty array requests none.
         var request = new MetadataRequestData().setTopics(null);
         int correlationId = correlationIds.incrementAndGet();
-        conn.pending().put(correlationId, onResponse);
-        write(conn.channel(), METADATA, (short) 8, correlationId, request);
+        short version = metadataVersion();
+        conn.pending().put(correlationId, frame -> onResponse.accept(frame, version));
+        write(conn.channel(), METADATA, version, correlationId, request);
     }
 
     private void write(
@@ -391,11 +414,11 @@ public final class MetadataClient implements MetadataRefresher {
         }
     }
 
-    private void onMetadataResponse(ByteBuf frame) {
+    private void onMetadataResponse(ByteBuf frame, short version) {
         try {
-            responseHeaderCodec.decodeCorrelationId(frame, ApiKeys.METADATA.responseHeaderVersion((short) 8));
+            responseHeaderCodec.decodeCorrelationId(frame, ApiKeys.METADATA.responseHeaderVersion(version));
             MetadataResponseData data =
-                    (MetadataResponseData) codec.decodeResponse(METADATA, (short) 8, frame);
+                    (MetadataResponseData) codec.decodeResponse(METADATA, version, frame);
             MetadataSnapshot snapshot = toSnapshot(data);
             cache.update(snapshot);
             pool.prune(snapshot.brokers().values());
@@ -423,7 +446,10 @@ public final class MetadataClient implements MetadataRefresher {
                         partition.isrNodes(),
                         partition.offlineReplicas()));
             }
-            topics.put(topic.name(), TopicMetadata.of(topic.name(), partitions));
+            UUID topicId = Uuid.ZERO_UUID.equals(topic.topicId())
+                    ? null
+                    : new UUID(topic.topicId().getMostSignificantBits(), topic.topicId().getLeastSignificantBits());
+            topics.put(topic.name(), new TopicMetadata(topic.name(), partitions, topicId));
         }
 
         var brokers = data.brokers().stream()

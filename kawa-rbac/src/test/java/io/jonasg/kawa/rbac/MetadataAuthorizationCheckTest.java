@@ -435,7 +435,7 @@ class MetadataAuthorizationCheckTest {
     }
 
     @Test
-    void namedRequestForPhysicalAndVirtualTopicAnswersBothWithTheSameTopicIdAndPartitions() {
+    void namedRequestForPhysicalAndVirtualTopicAnswersBothWithTheirOwnTopicIdAndTheSamePartitions() {
         // given
         var authorizer = authorizer(
                 topicAcl("crm.orders", AclOperation.DESCRIBE),
@@ -451,7 +451,8 @@ class MetadataAuthorizationCheckTest {
                 .containsExactlyInAnyOrder("crm.orders", "orders-v2");
         var physical = entry(response, "crm.orders");
         var virtual = entry(response, "orders-v2");
-        assertThat(virtual.topicId()).isEqualTo(physical.topicId()).isEqualTo(ORDERS_ID);
+        assertThat(physical.topicId()).isEqualTo(ORDERS_ID);
+        assertThat(virtual.topicId()).isNotIn(ORDERS_ID, Uuid.ZERO_UUID);
         assertThat(virtual.partitions()).isEqualTo(physical.partitions()).hasSize(1);
     }
 

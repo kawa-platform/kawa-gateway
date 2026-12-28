@@ -146,7 +146,7 @@ public final class KafkaApiRegistry {
         return new KafkaApiRegistry(List.of(
                 new KafkaApiSpec(API_VERSIONS, "ApiVersions", VersionRange.of(0, 3),
                         of(ApiVersionsRequestData::new), of(ApiVersionsResponseData::new)),
-                new KafkaApiSpec(METADATA, "Metadata", VersionRange.of(0, 8),
+                new KafkaApiSpec(METADATA, "Metadata", VersionRange.of(0, 11),
                         of(MetadataRequestData::new), of(MetadataResponseData::new)),
                 new KafkaApiSpec(PRODUCE, "Produce", VersionRange.of(0, 12),
                         of(ProduceRequestData::new), of(ProduceResponseData::new)),
@@ -154,7 +154,7 @@ public final class KafkaApiRegistry {
                         of(FetchRequestData::new), of(FetchResponseData::new)),
                 new KafkaApiSpec(LIST_OFFSETS, "ListOffsets", VersionRange.of(0, 5),
                         of(ListOffsetsRequestData::new), of(ListOffsetsResponseData::new)),
-                new KafkaApiSpec(OFFSET_COMMIT, "OffsetCommit", VersionRange.of(0, 7),
+                new KafkaApiSpec(OFFSET_COMMIT, "OffsetCommit", VersionRange.of(0, 9),
                         of(OffsetCommitRequestData::new), of(OffsetCommitResponseData::new)),
                 new KafkaApiSpec(OFFSET_FETCH, "OffsetFetch", VersionRange.of(0, 5),
                         of(OffsetFetchRequestData::new), of(OffsetFetchResponseData::new)),
