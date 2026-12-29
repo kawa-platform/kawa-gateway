@@ -26,6 +26,8 @@ import org.apache.kafka.common.message.ApiVersionsResponseData;
 import org.apache.kafka.common.message.MetadataResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -244,24 +246,17 @@ class MetadataClientTest {
         }
     }
 
-    @Test
-    void asksForMetadataWithTopicIdsWhenTheBrokerSupportsThem() throws Exception {
-        assertMetadataVersionAsked(13, (short) 11, Optional.of(new UUID(TOPIC_ID.getMostSignificantBits(), TOPIC_ID.getLeastSignificantBits())));
-    }
-
-    @Test
-    void asksForMetadataVersion8WhenTheBrokerHasNoTopicIds() throws Exception {
-        assertMetadataVersionAsked(9, (short) 8, Optional.empty());
-    }
-
-    /// A client of a broker supporting Metadata up to `brokerMax` asks for version `expected` and caches `topicId`.
-    private static void assertMetadataVersionAsked(int brokerMax, short expected, Optional<UUID> topicId) throws Exception {
+    /// A client of a broker supporting Metadata up to `brokerMax` asks for version `expected` and learns its topics,
+    /// with their ids from v10 on.
+    @ParameterizedTest(name = "broker maximum {0}: asks for v{1}")
+    @CsvSource({"7, 7", "9, 9", "10, 10", "12, 11", "13, 11"})
+    void asksForTheHighestMetadataVersionBothSidesSupport(short brokerMax, short expected) throws Exception {
         // given
         var group = new NioEventLoopGroup(1);
         var codec = new KafkaBodyCodec(KafkaApiRegistry.create());
         var asked = new ConcurrentLinkedQueue<Short>();
         Channel broker = startBroker(group, codec, Set.of("orders"), Integer.MAX_VALUE, 0,
-                new DefaultChannelGroup(GlobalEventExecutor.INSTANCE), (short) brokerMax, asked);
+                new DefaultChannelGroup(GlobalEventExecutor.INSTANCE), brokerMax, asked);
         int port = ((InetSocketAddress) broker.localAddress()).getPort();
         var cache = new MetadataCache();
         var metrics = new GatewayMetrics(new SimpleMeterRegistry());
@@ -276,6 +271,12 @@ class MetadataClientTest {
             assertThat(asked)
                     .withFailMessage(() -> "Metadata was not asked for with version " + expected + ": " + asked)
                     .containsOnly(expected);
+            assertThat(cache.contains("orders"))
+                    .withFailMessage(() -> "Topic 'orders' was not learned with Metadata " + asked)
+                    .isTrue();
+            var topicId = expected >= 10
+                    ? Optional.of(new UUID(TOPIC_ID.getMostSignificantBits(), TOPIC_ID.getLeastSignificantBits()))
+                    : Optional.<UUID>empty();
             assertThat(cache.topicId("orders")).isEqualTo(topicId);
         } finally {
             client.stop();

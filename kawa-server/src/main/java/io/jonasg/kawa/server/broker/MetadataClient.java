@@ -66,9 +66,9 @@ public final class MetadataClient implements MetadataRefresher {
     private static final Logger log = LoggerFactory.getLogger(MetadataClient.class);
     private static final short API_VERSIONS = 18;
     private static final short METADATA = 3;
-    /// Metadata carries topic ids from v10 on; v8 is what brokers without them are asked for.
-    private static final short METADATA_WITHOUT_TOPIC_IDS = 8;
-    private static final short METADATA_WITH_TOPIC_IDS = 10;
+    /// Asked for when the broker did not say which Metadata versions it supports.
+    private static final short METADATA_DEFAULT = 8;
+    /// Topic ids come with v10. v12 adds lookup by topic id, which the gateway does not use.
     private static final short METADATA_MAX = 11;
     private static final long REFRESH_SECONDS = 10;
     private static final long INITIAL_METADATA_TIMEOUT_SECONDS = 30;
@@ -335,11 +335,10 @@ public final class MetadataClient implements MetadataRefresher {
         write(conn.channel(), API_VERSIONS, (short) 3, correlationId, request);
     }
 
+    /// The highest Metadata version both the broker and the gateway support.
     private short metadataVersion() {
         VersionRange broker = brokerRanges.get(METADATA);
-        return broker == null || broker.max() < METADATA_WITH_TOPIC_IDS
-                ? METADATA_WITHOUT_TOPIC_IDS
-                : (short) Math.min(broker.max(), METADATA_MAX);
+        return broker == null ? METADATA_DEFAULT : (short) Math.min(broker.max(), METADATA_MAX);
     }
 
     private void sendMetadata(Connection conn, MetadataResponseConsumer onResponse) {
