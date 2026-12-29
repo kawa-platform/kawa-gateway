@@ -11,6 +11,8 @@ import org.apache.kafka.common.Uuid;
 import org.apache.kafka.common.message.ConsumerGroupHeartbeatRequestData;
 import org.apache.kafka.common.message.ConsumerGroupHeartbeatResponseData;
 import org.apache.kafka.common.protocol.Errors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -35,6 +37,7 @@ import java.util.stream.Collectors;
 public final class ConsumerGroupHeartbeatVirtualTopicTransform
         implements VirtualTopicTransform<ConsumerGroupHeartbeatRequestData, ConsumerGroupHeartbeatResponseData> {
 
+    private static final Logger log = LoggerFactory.getLogger(ConsumerGroupHeartbeatVirtualTopicTransform.class);
     private static final int RETRY_HEARTBEAT_INTERVAL_MS = 500;
 
     private final VirtualTopicManager virtualTopics;
@@ -102,8 +105,9 @@ public final class ConsumerGroupHeartbeatVirtualTopicTransform
         for (var entry : byPhysical.entrySet()) {
             if (!leaving && entry.getValue().size() > 1) {
                 String names = entry.getValue().stream().map(name -> "'" + name + "'").collect(Collectors.joining(" and "));
-                refuse(context, Errors.INVALID_REQUEST, "topics " + names + " are the same physical topic '" + entry.getKey()
-                        + "'; subscribe to only one of them");
+                log.info("Refused consumer group '{}' subscribing to {}, which are the same physical topic '{}'",
+                        data.groupId(), names, entry.getKey());
+                refuse(context, Errors.INVALID_REQUEST, "topics " + names + " are the same physical topic; subscribe to only one of them");
                 return;
             }
         }
