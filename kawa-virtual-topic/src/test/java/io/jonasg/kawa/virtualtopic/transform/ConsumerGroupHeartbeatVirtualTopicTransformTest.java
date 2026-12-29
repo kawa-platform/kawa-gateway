@@ -301,4 +301,28 @@ class ConsumerGroupHeartbeatVirtualTopicTransformTest {
         assertThat(join.forwarded().subscribedTopicNames()).isNull();
         assertThat(assignedIds(response)).containsExactly(PAYMENTS_ID);
     }
+
+    @Test
+    void refusesTwoVirtualTopicsOfOnePhysicalTopicNamingOnlyTheTopicsSubscribedTo() {
+        // given
+        virtualTopics.reload(Map.of(
+                "orders-eu", new VirtualTopicConfig("crm.orders"),
+                "orders-us", new VirtualTopicConfig("crm.orders")));
+        var gateway = new Gateway();
+
+        // when
+        var exchange = gateway.send(subscription(0, "orders-eu", "orders-us"));
+
+        // then
+        assertThat(exchange.refusal())
+                .withFailMessage(() -> "The subscription to 'orders-eu' and 'orders-us' was not refused with INVALID_REQUEST")
+                .isEqualTo(Errors.INVALID_REQUEST);
+        var message = ((ConsumerGroupHeartbeatResponseData) exchange.context().shortCircuitResult().body()).errorMessage();
+        assertThat(message)
+                .withFailMessage(() -> "The refusal did not name both subscribed topics: " + message)
+                .contains("orders-eu", "orders-us");
+        assertThat(message)
+                .withFailMessage(() -> "The refusal named a topic the client did not send: " + message)
+                .doesNotContain("crm.orders");
+    }
 }
