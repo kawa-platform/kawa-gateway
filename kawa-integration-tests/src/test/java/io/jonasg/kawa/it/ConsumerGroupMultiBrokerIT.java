@@ -1,6 +1,8 @@
 package io.jonasg.kawa.it;
 
 import io.jonasg.kawa.config.AclConfig;
+import io.jonasg.kawa.config.AdminAuthConfig;
+import io.jonasg.kawa.config.AdminConfig;
 import io.jonasg.kawa.config.AdvertisedListener;
 import io.jonasg.kawa.config.BootstrapConfig;
 import io.jonasg.kawa.config.AuthConfig;
@@ -21,6 +23,7 @@ import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.consumer.CommitFailedException;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerGroupMetadata;
+import org.apache.kafka.clients.consumer.GroupProtocol;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.KafkaProducer;
@@ -42,10 +45,13 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -90,7 +96,7 @@ class ConsumerGroupMultiBrokerIT {
                 Map.of("default", new ClusterConfig(List.of(cluster.bootstrapServers().split(",")))),
                 new AdvertisedListener(1, "localhost", 0),
                 null,
-                null,
+                new AdminConfig(true, "127.0.0.1", 0, null, AdminAuthConfig.none()),
                 CONFIG_TOPIC));
         gateway.start();
         gatewayBootstrap = "localhost:" + gateway.boundPort();
@@ -107,21 +113,22 @@ class ConsumerGroupMultiBrokerIT {
         cluster.close();
     }
 
-    @Test
-    void rebalancesAndCommitsAConsumerGroupCoordinatedByAnotherBroker() throws Exception {
+    @ParameterizedTest
+    @EnumSource(GroupProtocol.class)
+    void rebalancesAndCommitsAConsumerGroupCoordinatedByAnotherBroker(GroupProtocol protocol) throws Exception {
         // given
-        String group = groupNotCoordinatedByTheLowestBroker("orders-readers");
+        String group = groupNotCoordinatedByTheLowestBroker("orders-readers-" + protocol.name().toLowerCase(Locale.ROOT));
         produce(PARTITIONS);
         Map<TopicPartition, Long> ends = endOffsets();
 
-        try (var first = consumer(group); var second = consumer(group)) {
+        try (var first = consumer(group, protocol); var second = consumer(group, protocol)) {
             first.subscribe(List.of(TOPIC));
             second.subscribe(List.of(TOPIC));
 
             // when - both members poll until the group has rebalanced over them, together own every
             // partition, have read it to its end and committed; a commit made while the group is
             // still settling is retried
-            Awaitility.await("group '" + group + "' to rebalance over both members, read every partition and commit")
+            Awaitility.await(protocol + ": group '" + group + "' to rebalance over both members, read every partition and commit")
                     .atMost(Duration.ofSeconds(60))
                     .until(() -> {
                         first.poll(Duration.ofMillis(200));
@@ -137,7 +144,7 @@ class ConsumerGroupMultiBrokerIT {
                     .get(30, TimeUnit.SECONDS);
             assertThat(committed.entrySet().stream()
                     .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().offset())))
-                    .withFailMessage(() -> "Group '" + group + "' did not commit every partition at its end " + ends
+                    .withFailMessage(() -> protocol + ": group '" + group + "' did not commit every partition at its end " + ends
                             + ": " + committed)
                     .isEqualTo(ends);
         }
@@ -254,9 +261,10 @@ class ConsumerGroupMultiBrokerIT {
         }
     }
 
-    private KafkaConsumer<String, String> consumer(String group) {
+    private KafkaConsumer<String, String> consumer(String group, GroupProtocol protocol) {
         var props = clientProps();
         props.put(ConsumerConfig.GROUP_ID_CONFIG, group);
+        props.put(ConsumerConfig.GROUP_PROTOCOL_CONFIG, protocol.name());
         props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);

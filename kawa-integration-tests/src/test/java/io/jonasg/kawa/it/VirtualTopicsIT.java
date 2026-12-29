@@ -133,6 +133,29 @@ class VirtualTopicsIT extends GatewayTestSupport {
     }
 
     @Test
+    void producesToAVirtualTopicAndItsPhysicalTopicWithOneProducer() throws Exception {
+        // given
+        Properties props = saslProps(gatewayBootstrap);
+        props.put(KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        props.put(VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        props.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, 10_000);
+        props.put(ProducerConfig.LINGER_MS_CONFIG, 0);
+        props.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 5_000);
+        props.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 10_000);
+
+        try (var producer = new KafkaProducer<String, String>(props)) {
+            // when
+            var virtual = producer.send(new ProducerRecord<>("foo", "key", "value")).get();
+            var physical = producer.send(new ProducerRecord<>("foo-v2", "key", "value")).get();
+
+            // then
+            assertThat(List.of(virtual.topic(), physical.topic()))
+                    .withFailMessage(() -> "The sends were not acknowledged under the names used")
+                    .containsExactly("foo", "foo-v2");
+        }
+    }
+
+    @Test
     void listsVirtualOnlyTopicsThroughGateway() throws Exception {
         assertThat(gatewayAdmin.listTopics().names().get())
                 .describedAs("client must see the virtual topics")

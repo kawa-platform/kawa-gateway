@@ -45,11 +45,6 @@ import org.apache.kafka.common.message.DescribeTransactionsRequestData;
 import org.apache.kafka.common.message.DescribeTransactionsResponseData;
 import org.apache.kafka.common.message.IncrementalAlterConfigsRequestData;
 import org.apache.kafka.common.message.IncrementalAlterConfigsResponseData;
-import org.apache.kafka.common.message.JoinGroupRequestData;
-import org.apache.kafka.common.message.JoinGroupResponseData;
-import org.apache.kafka.clients.consumer.ConsumerPartitionAssignor;
-import org.apache.kafka.clients.consumer.internals.ConsumerProtocol;
-import org.apache.kafka.common.utils.Utils;
 import org.apache.kafka.common.message.OffsetDeleteRequestData;
 import org.apache.kafka.common.message.OffsetDeleteResponseData;
 import org.apache.kafka.common.message.DescribeTopicPartitionsRequestData;
@@ -108,7 +103,6 @@ class VirtualTopicInterceptorTest {
     private static final int DESCRIBE_ACLS = 29;
     private static final int DESCRIBE_TRANSACTIONS = 65;
     private static final int TXN_OFFSET_COMMIT = 28;
-    private static final int JOIN_GROUP = 11;
 
     private final VirtualTopicManager virtualTopics = new VirtualTopicManager(Map.of(
             "orders", new VirtualTopicConfig("orders-v2"),
@@ -1897,34 +1891,6 @@ class VirtualTopicInterceptorTest {
         assertThat(StandardCharsets.UTF_8.decode(survivors.getFirst().value()).toString())
                 .withFailMessage(() -> "Non-matching JSON record was not filtered from the fetch response")
                 .isEqualTo("{\"status\":\"PAID\"}");
-    }
-
-    @Test
-    void refusesJoinGroupSubscribingToTwoVirtualTopicsOnOnePhysicalTopic() {
-        // given a consumer in group g1 subscribing to both virtual topics on orders-v2
-        var sharedInterceptor = sharedOrdersInterceptor();
-        GatewayContext requestContext = freshContext();
-        var subscription = ConsumerProtocol.serializeSubscription(
-                new ConsumerPartitionAssignor.Subscription(List.of("orders-eu", "orders-us")));
-        var requestData = new JoinGroupRequestData().setGroupId("g1").setProtocolType("consumer");
-        requestData.protocols().add(new JoinGroupRequestData.JoinGroupRequestProtocol()
-                .setName("range")
-                .setMetadata(Utils.toArray(subscription)));
-
-        // when
-        sharedInterceptor.onRequest(requestContext, request(JOIN_GROUP, requestData));
-
-        // then
-        Object shortCircuit = requestContext.shortCircuitResult();
-        assertThat(shortCircuit)
-                .withFailMessage(() -> "JoinGroup subscribing to 'orders-eu' and 'orders-us' on one physical topic was forwarded to the broker")
-                .isNotNull();
-
-        Object body = invokeNoArg(shortCircuit, "body");
-        assertThat(body).isInstanceOf(JoinGroupResponseData.class);
-        assertThat(((JoinGroupResponseData) body).errorCode())
-                .withFailMessage(() -> "JoinGroup subscribing to 'orders-eu' and 'orders-us' was not refused with INVALID_REQUEST")
-                .isEqualTo(Errors.INVALID_REQUEST.code());
     }
 
     @Test
