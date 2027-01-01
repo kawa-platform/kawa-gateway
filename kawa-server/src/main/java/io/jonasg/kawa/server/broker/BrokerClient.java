@@ -63,11 +63,6 @@ public final class BrokerClient {
     private volatile boolean closed;
 
     public BrokerClient(int brokerId, String host, int port, EventLoopGroup group,
-                        KafkaBodyCodec codec, InterceptorPipeline pipeline, GatewayMetrics metrics) {
-        this(brokerId, host, port, group, codec, pipeline, metrics, BrokerConnectionSettings.PLAINTEXT);
-    }
-
-    public BrokerClient(int brokerId, String host, int port, EventLoopGroup group,
                         KafkaBodyCodec codec, InterceptorPipeline pipeline, GatewayMetrics metrics,
                         BrokerConnectionSettings settings) {
         this(brokerId, List.of(new Endpoint(host, port)), group, codec, pipeline, metrics, settings);
@@ -87,16 +82,13 @@ public final class BrokerClient {
         this.settings = settings;
     }
 
-    public int brokerId() {
-        return brokerId;
-    }
-
     public boolean connected() {
         Channel ch = channel;
         return ch != null && ch.isActive();
     }
 
     /// Forwards a request to this broker. The caller must not touch the request afterwards.
+    @SuppressWarnings("resource") // the event loop is shared; KafkaListener closes it
     public void send(
             ClientSession session,
             GatewayContext context,
@@ -275,7 +267,7 @@ public final class BrokerClient {
         this.channel = connected;
         this.connectedTo = answered;
         metrics.brokerConnectionOpened();
-        connected.closeFuture().addListener(future -> {
+        connected.closeFuture().addListener(_ -> {
             metrics.brokerConnectionClosed();
             Channel current = channel;
             if (current == connected) {
