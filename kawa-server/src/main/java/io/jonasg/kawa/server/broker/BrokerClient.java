@@ -122,12 +122,16 @@ public final class BrokerClient {
             out.writeBytes(request.rawBody());
             request.rawBody().release();
         }
-        // The write completes on the broker's event loop; that is when the request is on the socket.
-        channel.writeAndFlush(out).addListener(future -> {
+        // Attached before the write: the broker can answer before a listener added afterwards gets to run,
+        // and the request would then have no send time.
+        var sent = channel.newPromise();
+        sent.addListener(future -> {
             if (future.isSuccess()) {
                 pendingRequest.sentAt(System.nanoTime());
             }
         });
+        channel.writeAndFlush(out, sent);
+
         metrics.request(request.apiName(), "forwarded");
         log.debug("Forwarded {} v{} (correlation {}) to broker {} on {}",
                 request.apiName(), request.apiVersion(), brokerCorrelationId, brokerId, connectedTo);
