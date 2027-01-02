@@ -287,19 +287,76 @@ class ConsumerGroupHeartbeatVirtualTopicTransformTest {
     }
 
     @Test
-    void passesARegexSubscriptionThroughUnchanged() {
-        // given
-        var gateway = new Gateway();
-
+    void refusesARegexSubscriptionAsAnInvalidRequest() {
         // when
-        var join = gateway.send(heartbeat(0).setSubscribedTopicRegex("orders-.*"));
-        var response = join.answer(assigning(1, PAYMENTS_ID));
+        var join = new Gateway().send(heartbeat(0).setSubscribedTopicRegex("orders-.*"));
 
         // then
-        assertThat(join.refusal()).isEqualTo(Errors.NONE);
-        assertThat(join.forwarded().subscribedTopicRegex()).isEqualTo("orders-.*");
-        assertThat(join.forwarded().subscribedTopicNames()).isNull();
-        assertThat(assignedIds(response)).containsExactly(PAYMENTS_ID);
+        assertThat(join.refusal())
+                .withFailMessage(() -> "The regex subscription was not refused with INVALID_REQUEST: " + join.refusal())
+                .isEqualTo(Errors.INVALID_REQUEST);
+    }
+
+    @Test
+    void refusesARegexSubscriptionWhenNoVirtualTopicsAreConfigured() {
+        // given
+        virtualTopics.reload(Map.of());
+
+        // when
+        var join = new Gateway().send(heartbeat(0).setSubscribedTopicRegex("orders-.*"));
+
+        // then
+        assertThat(join.refusal())
+                .withFailMessage(() -> "The regex subscription was not refused without virtual topics: " + join.refusal())
+                .isEqualTo(Errors.INVALID_REQUEST);
+    }
+
+    @Test
+    void refusesARegexSentByAMemberAlreadyInTheGroup() {
+        // given
+        var gateway = new Gateway();
+        gateway.send(subscription(0, "payments")).answer(answered(1));
+
+        // when
+        var exchange = gateway.send(heartbeat(1).setSubscribedTopicRegex("orders-.*"));
+
+        // then
+        assertThat(exchange.refusal())
+                .withFailMessage(() -> "The regex of a member already in the group was not refused: " + exchange.refusal())
+                .isEqualTo(Errors.INVALID_REQUEST);
+    }
+
+    @Test
+    void acceptsAnEmptyRegexThatClearsAnEarlierOne() {
+        // given
+        var gateway = new Gateway();
+        gateway.send(subscription(0, "payments")).answer(answered(1));
+
+        // when
+        var exchange = gateway.send(heartbeat(1).setSubscribedTopicRegex(""));
+
+        // then
+        assertThat(exchange.refusal())
+                .withFailMessage(() -> "The empty regex was refused: " + exchange.refusal())
+                .isEqualTo(Errors.NONE);
+        assertThat(exchange.forwarded().subscribedTopicRegex())
+                .withFailMessage(() -> "The broker was not told to clear the regex: " + exchange.forwarded())
+                .isEmpty();
+    }
+
+    @Test
+    void letsAMemberLeaveWhoseRequestCarriesARegex() {
+        // given
+        var gateway = new Gateway();
+        gateway.send(subscription(0, "payments")).answer(answered(1));
+
+        // when
+        var leave = gateway.send(heartbeat(-1).setSubscribedTopicRegex("orders-.*"));
+
+        // then
+        assertThat(leave.refusal())
+                .withFailMessage(() -> "The leaving member was refused: " + leave.refusal())
+                .isEqualTo(Errors.NONE);
     }
 
     @Test

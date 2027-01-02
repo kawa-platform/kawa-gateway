@@ -34,6 +34,10 @@ import java.util.stream.Collectors;
 /// after `COORDINATOR_NOT_AVAILABLE`, and the broker then repeats its assignment: a heartbeat of a member the
 /// [ConsumerGroupMemberRegistry] does not know (or knows only an outdated state of), and the heartbeat after an assignment naming a topic the metadata
 /// does not know yet.
+///
+/// A subscription by a regular expression that the broker matches (`subscribedTopicRegex`) is refused: the broker
+/// would match physical names, and the client would read them without the filters of the virtual topics on them. This
+/// holds without configured virtual topics too.
 public final class ConsumerGroupHeartbeatVirtualTopicTransform
         implements VirtualTopicTransform<ConsumerGroupHeartbeatRequestData, ConsumerGroupHeartbeatResponseData> {
 
@@ -75,8 +79,15 @@ public final class ConsumerGroupHeartbeatVirtualTopicTransform
             GatewayContext context,
             ConsumerGroupHeartbeatRequestData data
     ) {
-        var key = new ConsumerGroupMemberRegistry.Key(data.groupId(), data.memberId());
         boolean leaving = data.memberEpoch() < 0;
+        // An empty regex only clears one.
+        if (!leaving && data.subscribedTopicRegex() != null && !data.subscribedTopicRegex().isEmpty()) {
+            log.info("Refused consumer group '{}' subscribing by a regular expression matched by the broker", data.groupId());
+            refuse(context, Errors.INVALID_REQUEST, "pattern subscriptions matched by the broker are not supported;"
+                    + " subscribe by topic name or with a java.util.regex.Pattern");
+            return;
+        }
+        var key = new ConsumerGroupMemberRegistry.Key(data.groupId(), data.memberId());
         boolean joining = data.memberEpoch() == 0;
         boolean subscribes = data.subscribedTopicNames() != null || data.subscribedTopicRegex() != null;
         var member = joining ? null : members.find(key);
