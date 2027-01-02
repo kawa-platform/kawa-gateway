@@ -18,6 +18,9 @@ import org.apache.kafka.common.requests.MetadataRequest;
 import org.apache.kafka.common.requests.MetadataResponse;
 import org.apache.kafka.common.resource.ResourceType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.net.http.HttpRequest;
@@ -25,6 +28,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -36,8 +40,9 @@ import static io.jonasg.kawa.it.TopicIdLookups.topicId;
 import static io.jonasg.kawa.test.KawaAssertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
-/// Looking topics up by id with Metadata v12 when virtual topics are involved. RBAC and virtual topics are on,
-/// except in the tests that switch one of them off through the admin API and back on afterwards.
+/// Looking topics up by id with Metadata v12 when virtual topics are involved, and the Metadata requests the Java
+/// client never sends: an entry with both a name and an id, names next to ids, and an entry with neither. RBAC and
+/// virtual topics are on, except in the tests that switch one of them off through the admin API and back on afterwards.
 class VirtualTopicIdLookupIT extends AdminHTTPTestSupport {
 
     /// May DESCRIBE the virtual topics `orders.eu` and `late.eu` and the plain topic `invoices`, nothing else.
@@ -60,6 +65,8 @@ class VirtualTopicIdLookupIT extends AdminHTTPTestSupport {
     /// Not created before the test that needs it.
     private static final String LATE_PHYSICAL = "late-v1";
     private static final String LATE_EU = "late.eu";
+    /// Neither a physical nor a virtual topic.
+    private static final String MADE_UP = "made-up";
 
     @Override
     protected List<NewTopic> initialTopics() {
@@ -421,6 +428,296 @@ class VirtualTopicIdLookupIT extends AdminHTTPTestSupport {
         }
     }
 
+    @Test
+    void answersAnAllowedNameWithADeniedPhysicalTopicIdLikeARandomId() throws IOException {
+        // given
+        Uuid salariesId = topicId(SALARIES);
+
+        // when / then
+        try (var connection = euReader()) {
+            assertAnsweredLikeARandomId(connection, INVOICES, salariesId);
+            MetadataResponseData response = ask(connection, byNameAndId(INVOICES, salariesId));
+            assertThat(response.toString())
+                    .withFailMessage(() -> "The client was not kept from seeing the name '" + SALARIES + "': " + response)
+                    .doesNotContain(SALARIES);
+        }
+    }
+
+    @Test
+    void answersAnAllowedNameWithADeniedVirtualTopicIdLikeARandomId() throws IOException {
+        // given
+        Uuid usId = listedId(ORDERS_US);
+        awaitResolvable(usId, ORDERS_US);
+
+        // when / then
+        try (var connection = euReader()) {
+            assertAnsweredLikeARandomId(connection, ORDERS_EU, usId);
+            MetadataResponseData response = ask(connection, byNameAndId(ORDERS_EU, usId));
+            assertThat(response.toString())
+                    .withFailMessage(() -> "The client was not kept from seeing the names '" + ORDERS_US + "' and '" + ORDERS + "': "
+                            + response)
+                    .doesNotContain(ORDERS_US, ORDERS);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {SALARIES, MADE_UP})
+    void answersAnAllowedPhysicalTopicIdWhateverNameComesWithIt(String name) throws IOException {
+        // given
+        Uuid invoicesId = topicId(INVOICES);
+
+        // when
+        MetadataResponseData response;
+        try (var connection = euReader()) {
+            response = ask(connection, byNameAndId(name, invoicesId));
+        }
+
+        // then
+        assertThat(response.topics())
+                .withFailMessage(() -> "The client did not get just '" + INVOICES + "' for its id sent with '" + name + "': "
+                        + response.topics())
+                .singleElement()
+                .satisfies(topic -> assertAnsweredWith(topic, INVOICES, invoicesId, 0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {SALARIES, MADE_UP})
+    void answersAnAllowedVirtualTopicIdWhateverNameComesWithIt(String name) throws IOException {
+        // given
+        Uuid euId = listedId(ORDERS_EU);
+        awaitResolvable(euId, ORDERS_EU);
+
+        // when
+        MetadataResponseData response;
+        try (var connection = euReader()) {
+            response = ask(connection, byNameAndId(name, euId));
+        }
+
+        // then
+        assertThat(response.topics())
+                .withFailMessage(() -> "The client did not get just '" + ORDERS_EU + "' for its id sent with '" + name + "': "
+                        + response.topics())
+                .singleElement()
+                .satisfies(topic -> assertAnsweredWith(topic, ORDERS_EU, euId, 0, 1, 2));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {ORDERS_EU, SALARIES, ORDERS_US, MADE_UP})
+    void answersOnlyTheIdsOfARequestThatAlsoAsksByName(String name) throws IOException {
+        // given
+        Uuid invoicesId = topicId(INVOICES);
+        Uuid salariesId = topicId(SALARIES);
+        Uuid unknownId = Uuid.randomUuid();
+
+        // when
+        MetadataResponseData response;
+        try (var connection = euReader()) {
+            response = ask(connection, byId(invoicesId), byId(salariesId), byId(unknownId), byName(name));
+        }
+
+        // then
+        assertThat(response.topics())
+                .extracting(MetadataResponseData.MetadataResponseTopic::topicId)
+                .withFailMessage(() -> "The client did not get one entry per id and none for the name '" + name + "': " + response.topics())
+                .containsExactlyInAnyOrder(invoicesId, salariesId, unknownId);
+        assertAnsweredWith(entry(response, invoicesId), INVOICES, invoicesId, 0);
+        assertAnsweredAsUnknown(entry(response, salariesId), salariesId);
+        assertAnsweredAsUnknown(entry(response, unknownId), unknownId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {ORDERS_EU, SALARIES, MADE_UP})
+    void answersOnlyTheDeniedVirtualTopicIdOfARequestThatAlsoAsksByName(String name) throws IOException {
+        // given
+        Uuid usId = listedId(ORDERS_US);
+        awaitResolvable(usId, ORDERS_US);
+
+        // when
+        MetadataResponseData response;
+        try (var connection = euReader()) {
+            response = ask(connection, byId(usId), byName(name));
+        }
+
+        // then
+        assertThat(response.topics())
+                .withFailMessage(() -> "The client did not get an entry for its id only, and none for the name '" + name + "': "
+                        + response.topics())
+                .singleElement()
+                .satisfies(topic -> assertAnsweredAsUnknown(topic, usId));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void answersAnEntryWithoutNameOrIdWithInvalidTopic(String noName) throws IOException {
+        // when
+        MetadataResponseData response;
+        try (var connection = euReader()) {
+            response = ask(connection, byName(noName));
+        }
+
+        // then
+        assertThat(response.topics())
+                .extracting(topic -> Errors.forCode(topic.errorCode()), topic -> Objects.toString(topic.name(), ""),
+                        MetadataResponseData.MetadataResponseTopic::topicId, topic -> topic.partitions().size())
+                .withFailMessage(() -> "The client did not get INVALID_TOPIC_EXCEPTION for an entry without name or id: "
+                        + response.topics())
+                .containsExactly(tuple(Errors.INVALID_TOPIC_EXCEPTION, "", Uuid.ZERO_UUID, 0));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void answersTheNextRequestAfterAnEntryWithoutNameOrId(String noName) throws IOException {
+        // given
+        Uuid invoicesId = topicId(INVOICES);
+
+        try (var connection = euReader()) {
+            ask(connection, byName(noName));
+
+            // when
+            MetadataResponseData next = lookUp(connection, invoicesId);
+
+            // then
+            assertThat(next.topics())
+                    .withFailMessage(() -> "The client did not get an answer to its next request on the connection: " + next.topics())
+                    .singleElement()
+                    .satisfies(topic -> assertAnsweredWith(topic, INVOICES, invoicesId, 0));
+        }
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void answersTheNamesAskedForNextToAnEntryWithoutNameOrId(String noName) throws IOException {
+        // when
+        MetadataResponseData response;
+        try (var connection = euReader()) {
+            response = ask(connection, byName(noName), byName(INVOICES), byName(SALARIES));
+        }
+
+        // then
+        assertThat(response.topics())
+                .extracting(topic -> Objects.toString(topic.name(), ""), topic -> Errors.forCode(topic.errorCode()))
+                .withFailMessage(() -> "The client did not get an answer for each name and for the entry without one: "
+                        + response.topics())
+                .containsExactlyInAnyOrder(
+                        tuple("", Errors.INVALID_TOPIC_EXCEPTION),
+                        tuple(INVOICES, Errors.NONE),
+                        tuple(SALARIES, Errors.UNKNOWN_TOPIC_OR_PARTITION));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void answersAnEntryWithoutNameOrIdNextToADeniedName(String noName) throws IOException {
+        // when
+        MetadataResponseData response;
+        try (var connection = euReader()) {
+            response = ask(connection, byName(noName), byName(SALARIES));
+        }
+
+        // then
+        assertThat(response.topics())
+                .extracting(topic -> Objects.toString(topic.name(), ""), topic -> Errors.forCode(topic.errorCode()))
+                .withFailMessage(() -> "The client did not get an answer for both the denied name and the entry without one: "
+                        + response.topics())
+                .containsExactlyInAnyOrder(
+                        tuple("", Errors.INVALID_TOPIC_EXCEPTION),
+                        tuple(SALARIES, Errors.UNKNOWN_TOPIC_OR_PARTITION));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void answersOnlyTheIdAskedForNextToAnEntryWithoutNameOrId(String noName) throws IOException {
+        // given
+        Uuid invoicesId = topicId(INVOICES);
+
+        // when
+        MetadataResponseData response;
+        try (var connection = euReader()) {
+            response = ask(connection, byName(noName), byId(invoicesId));
+        }
+
+        // then
+        assertThat(response.topics())
+                .withFailMessage(() -> "The client did not get exactly one entry, the one for the id: " + response.topics())
+                .singleElement()
+                .satisfies(topic -> assertAnsweredWith(topic, INVOICES, invoicesId, 0));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void answersOnlyTheDeniedVirtualTopicIdNextToAnEntryWithoutNameOrId(String noName) throws IOException {
+        // given
+        Uuid usId = listedId(ORDERS_US);
+        awaitResolvable(usId, ORDERS_US);
+
+        // when
+        MetadataResponseData response;
+        try (var connection = euReader()) {
+            response = ask(connection, byName(noName), byId(usId));
+        }
+
+        // then
+        assertThat(response.topics())
+                .withFailMessage(() -> "The client did not get exactly one entry, the one for the denied id: " + response.topics())
+                .singleElement()
+                .satisfies(topic -> assertAnsweredAsUnknown(topic, usId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(shorts = {10, 11})
+    void answersAnEntryWithoutNameOrIdUnderAnEmptyNameBeforeVersion12(short version) throws IOException {
+        try (var connection = euReader()) {
+            // when
+            MetadataResponseData response = ask(connection, version, byName(null));
+
+            // then
+            assertThat(response.topics())
+                    .withFailMessage(() -> "The client did not get one error entry with an empty name: " + response.topics())
+                    .singleElement()
+                    .satisfies(topic -> {
+                        assertThat(topic.name())
+                                .withFailMessage(() -> "The client was not answered under an empty name: " + topic)
+                                .isEmpty();
+                        assertThat(Errors.forCode(topic.errorCode()))
+                                .withFailMessage(() -> "The client was not answered with an error: " + topic)
+                                .isNotEqualTo(Errors.NONE);
+                    });
+            MetadataResponseData next = ask(connection, version, byName(INVOICES));
+            assertThat(next.topics())
+                    .extracting(MetadataResponseData.MetadataResponseTopic::name)
+                    .withFailMessage(() -> "The client did not get an answer to its next request on the connection: " + next.topics())
+                    .containsExactly(INVOICES);
+        }
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void answersAnEntryWithoutNameOrIdWhileRbacIsSwitchedOff(String noName) throws Exception {
+        // given
+        switchModule("rbac", false);
+        try {
+            // when / then
+            assertAnsweredAndConnectionKeptOpen(noName);
+        } finally {
+            switchModule("rbac", true);
+        }
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void answersAnEntryWithoutNameOrIdWhileRbacAndVirtualTopicsAreSwitchedOff(String noName) throws Exception {
+        // given
+        try {
+            switchModule("rbac", false);
+            switchModule("virtual-topics", false);
+
+            // when / then
+            assertAnsweredAndConnectionKeptOpen(noName);
+        } finally {
+            switchModule("virtual-topics", true);
+            switchModule("rbac", true);
+        }
+    }
+
     private static AclConfig describe(String topic) {
         return new AclConfig(new ResourceConfig(ResourceType.TOPIC, topic), AclOperation.DESCRIBE);
     }
@@ -471,6 +768,50 @@ class VirtualTopicIdLookupIT extends AdminHTTPTestSupport {
         }
     }
 
+    private static MetadataRequestData.MetadataRequestTopic byName(String name) {
+        return new MetadataRequestData.MetadataRequestTopic().setName(name);
+    }
+
+    /// An entry as the Java client writes it for an id: with an empty name.
+    private static MetadataRequestData.MetadataRequestTopic byId(Uuid topicId) {
+        return byNameAndId("", topicId);
+    }
+
+    private static MetadataRequestData.MetadataRequestTopic byNameAndId(String name, Uuid topicId) {
+        return byName(name).setTopicId(topicId);
+    }
+
+    private static MetadataResponseData ask(RawKafkaConnection connection, MetadataRequestData.MetadataRequestTopic... topics)
+            throws IOException {
+        return ask(connection, (short) 12, topics);
+    }
+
+    /// Sends the entries as they are. The request is not made with [MetadataRequest.Builder], which refuses a null
+    /// name before v12, although the wire format of v10 and v11 carries one.
+    private static MetadataResponseData ask(RawKafkaConnection connection, short version,
+            MetadataRequestData.MetadataRequestTopic... topics) throws IOException {
+        var data = new MetadataRequestData()
+                .setTopics(List.of(topics))
+                .setAllowAutoTopicCreation(false);
+        return ((MetadataResponse) connection.send(new MetadataRequest(data, version))).data();
+    }
+
+    /// A request whose only entry has neither a name nor an id gets an entry back, and the next request is answered.
+    private static void assertAnsweredAndConnectionKeptOpen(String noName) throws IOException {
+        Uuid invoicesId = topicId(INVOICES);
+        try (var connection = euReader()) {
+            MetadataResponseData response = ask(connection, byName(noName));
+            assertThat(response.topics())
+                    .withFailMessage(() -> "The client got no entry for an entry without name or id: " + response)
+                    .isNotEmpty();
+            MetadataResponseData next = lookUp(connection, invoicesId);
+            assertThat(next.topics())
+                    .extracting(MetadataResponseData.MetadataResponseTopic::name)
+                    .withFailMessage(() -> "The client did not get an answer to its next request on the connection: " + next.topics())
+                    .containsExactly(INVOICES);
+        }
+    }
+
     private static void assertAnsweredWith(MetadataResponseData.MetadataResponseTopic topic, String name, Uuid sentId,
             Integer... partitions) {
         assertThat(Errors.forCode(topic.errorCode()))
@@ -490,8 +831,13 @@ class VirtualTopicIdLookupIT extends AdminHTTPTestSupport {
 
     /// The whole response for `topicId` is the one for a random id, apart from the id itself.
     private static void assertAnsweredLikeARandomId(RawKafkaConnection connection, Uuid topicId) throws IOException {
-        MetadataResponseData response = lookUp(connection, topicId);
-        MetadataResponseData random = lookUp(connection, Uuid.randomUuid());
+        assertAnsweredLikeARandomId(connection, "", topicId);
+    }
+
+    /// As [#assertAnsweredLikeARandomId(RawKafkaConnection, Uuid)], with `name` sent along with both ids.
+    private static void assertAnsweredLikeARandomId(RawKafkaConnection connection, String name, Uuid topicId) throws IOException {
+        MetadataResponseData response = ask(connection, byNameAndId(name, topicId));
+        MetadataResponseData random = ask(connection, byNameAndId(name, Uuid.randomUuid()));
         assertThat(response.topics())
                 .withFailMessage(() -> "The client did not get exactly one entry for the id " + topicId + ": " + response.topics())
                 .singleElement()

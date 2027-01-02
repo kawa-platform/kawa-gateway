@@ -33,11 +33,16 @@ import java.util.List;
 /// the response (the brokers) matches too. All such entries, real and denied, lead the response in the order the
 /// request asked for their ids, so their position gives nothing away.
 ///
+/// Once a v12 request has an id, its entries without one are ignored, as on a broker, and get no answer.
+///
 /// Two request shapes for names:
-/// - Specific topics asked for (`data.topics() != null`): denied names are stripped before
-///   forwarding (avoids the broker auto-creating a topic the client has no rights to even
-///   reference, if allowAutoTopicCreation is set) and a synthesized UNKNOWN_TOPIC_OR_PARTITION
-///   entry is merged into the response for each, marked so the transform keeps its name.
+/// - Specific topics asked for (`data.topics() != null`): the gateway answers some entries itself and strips
+///   them before forwarding. A denied name is answered with UNKNOWN_TOPIC_OR_PARTITION (stripping it also
+///   avoids the broker auto-creating a topic the client has no rights to even reference, if
+///   allowAutoTopicCreation is set). An entry without a name (and without an id) is answered with
+///   INVALID_TOPIC_EXCEPTION under an empty name, as a broker fails the whole request on a null name, and a
+///   response before v12 cannot carry one. These answers are merged into the broker's response, marked so the
+///   transform keeps their name, or make up the whole response when nothing is left to forward.
 /// - List-all (`data.topics() == null`): nothing to strip, forwarded unchanged. Filtering
 ///   happens entirely on the response: each returned (physical) topic is checked under its own
 ///   name and under each of its virtual names (via VirtualTopicManager). This runs before the
@@ -79,37 +84,38 @@ public final class MetadataAuthorizationCheck implements AuthorizationCheck<Meta
             return;
         }
         var virtualTopicState = VirtualTopicState.from(context);
-        var denied = new ArrayList<MetadataRequestData.MetadataRequestTopic>();
-        var deniedVirtualIds = new ArrayList<MetadataRequestData.MetadataRequestTopic>();
-        for (MetadataRequestData.MetadataRequestTopic topic : data.topics()) {
+        // Before v12 the broker rejects ids, and a response entry cannot be without a name.
+        if (apiVersion >= 12 && data.topics().stream().anyMatch(MetadataAuthorizationCheck::hasId)) {
+            data.topics().removeIf(topic -> !hasId(topic));
+        }
+        Iterator<MetadataRequestData.MetadataRequestTopic> requested = data.topics().iterator();
+        while (requested.hasNext()) {
+            MetadataRequestData.MetadataRequestTopic topic = requested.next();
             if (hasId(topic)) {
-                // Before v12 the broker rejects ids, and a response entry cannot be without a name.
                 if (apiVersion >= 12) {
                     Uuid id = topic.topicId();
                     virtualTopicState.askTopicId(id);
                     var virtual = virtualTopicState.virtualTopicWithId(id, () -> virtualTopics.findById(id, cluster));
                     if (virtual.isPresent() && !mayDescribe(principal, virtual.get().name())) {
-                        deniedVirtualIds.add(topic);
                         state(context).recordDeniedId(id);
+                        requested.remove();
                     }
                 }
-            } else if (topic.name() != null && !mayDescribe(principal, topic.name())) {
-                denied.add(topic);
+            } else if (topic.name() == null || topic.name().isEmpty()) {
+                state(context).answer("", Errors.INVALID_TOPIC_EXCEPTION);
+                requested.remove();
+            } else if (!mayDescribe(principal, topic.name())) {
+                state(context).answer(topic.name(), Errors.UNKNOWN_TOPIC_OR_PARTITION);
+                requested.remove();
             }
         }
-        for (MetadataRequestData.MetadataRequestTopic topic : denied) {
-            data.topics().remove(topic);
-            state(context).recordDenied(topic.name());
-        }
-        data.topics().removeAll(deniedVirtualIds);
-        // The broker ignores the names of a request with ids. Without any id left it would answer them after all.
-        if (!deniedVirtualIds.isEmpty() && data.topics().stream().noneMatch(MetadataAuthorizationCheck::hasId)) {
-            data.topics().clear();
-        }
-        // Same guard as Produce/Fetch: only short-circuit if something was actually denied. Never for ids, see above.
-        if (virtualTopicState.askedTopicIds().isEmpty() && !denied.isEmpty() && data.topics().isEmpty()) {
-            context.shortCircuit(new ShortCircuitResult(apiKey(), apiVersion,
-                    metadataDenialResponse(state(context).deniedTopics())));
+        // Same guard as Produce/Fetch: only short-circuit if the gateway answered something. Never for ids, see above.
+        MetadataAuthState state = context.state(MetadataAuthState.class);
+        if (virtualTopicState.askedTopicIds().isEmpty() && state != null && data.topics().isEmpty()
+                && !state.answers().isEmpty()) {
+            var response = new MetadataResponseData();
+            state.answers().forEach(response.topics()::add);
+            context.shortCircuit(new ShortCircuitResult(apiKey(), apiVersion, response));
         }
     }
 
@@ -139,9 +145,8 @@ public final class MetadataAuthorizationCheck implements AuthorizationCheck<Meta
         // VirtualTopicInterceptor.onResponse renames anything, so the broker's entries still carry
         // physical names. The entry is removed when the principal may describe none of its names;
         // otherwise the names it may not describe are hidden so the transform leaves them out.
-        // This must run BEFORE appending the synthesized denial entries below - those carry
-        // UNKNOWN_TOPIC_OR_PARTITION and a name the principal is by definition denied DESCRIBE on,
-        // so removeIf would immediately delete them again.
+        // This must run BEFORE appending the gateway's own answers below - a denied one carries
+        // a name the principal is by definition denied DESCRIBE on, so it would be deleted again.
         Iterator<MetadataResponseData.MetadataResponseTopic> topics = data.topics().iterator();
         while (topics.hasNext()) {
             MetadataResponseData.MetadataResponseTopic topic = topics.next();
@@ -181,15 +186,12 @@ public final class MetadataAuthorizationCheck implements AuthorizationCheck<Meta
             }
         }
         virtualTopicState.answerAsUnknown(data, unknownIds);
-        // Then append the synthesized denial entries for the specific-topics case.
-        if (state != null && !state.deniedTopics().isEmpty()) {
-            for (String name : state.deniedTopics()) {
-                var denial = new MetadataResponseData.MetadataResponseTopic()
-                        .setName(name)
-                        .setErrorCode(Errors.UNKNOWN_TOPIC_OR_PARTITION.code());
+        // Then append the gateway's own answers for the specific-topics case.
+        if (state != null) {
+            for (var answer : state.answers()) {
                 // The client named this topic: the transform must answer under that name, not rename it.
-                virtualTopicState.keepName(denial);
-                data.topics().add(denial);
+                virtualTopicState.keepName(answer);
+                data.topics().add(answer);
             }
         }
     }
@@ -201,15 +203,5 @@ public final class MetadataAuthorizationCheck implements AuthorizationCheck<Meta
             context.state(MetadataAuthState.class, state);
         }
         return state;
-    }
-
-    private static MetadataResponseData metadataDenialResponse(List<String> deniedTopics) {
-        var response = new MetadataResponseData();
-        for (String name : deniedTopics) {
-            response.topics().add(new MetadataResponseData.MetadataResponseTopic()
-                    .setName(name)
-                    .setErrorCode(Errors.UNKNOWN_TOPIC_OR_PARTITION.code()));
-        }
-        return response;
     }
 }
