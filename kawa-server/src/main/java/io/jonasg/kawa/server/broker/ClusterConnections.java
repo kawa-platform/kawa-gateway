@@ -8,7 +8,6 @@ import io.jonasg.kawa.server.LeaderRouter;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.nio.NioEventLoopGroup;
 
-import java.net.InetSocketAddress;
 import java.util.List;
 
 /// The gateway's own connections to the cluster: the broker client pool, the metadata client
@@ -21,14 +20,14 @@ public final class ClusterConnections implements AutoCloseable {
     private final MetadataClient metadataClient;
     private final LeaderRouter router;
 
-    /// `bootstrap` lists the cluster's bootstrap servers in configured order; requests to a broker the
+    /// `bootstrapServers` lists the cluster's bootstrap servers in configured order; requests to a broker the
     /// cache does not know fall back to them, tried in that order.
     public ClusterConnections(KafkaBodyCodec codec, InterceptorPipeline pipeline,
                               GatewayMetrics metrics, MetadataCache cache,
-                              List<InetSocketAddress> bootstrap, BrokerConnectionSettings settings) {
+                              List<Endpoint> bootstrapServers, BrokerConnectionSettings settings) {
         pool = new BrokerClientPool(brokerGroup, codec, pipeline, metrics, cache,
-                bootstrap.stream().map(Endpoint::of).toList(), settings);
-        metadataClient = new MetadataClient(bootstrap, brokerGroup, codec, cache, pool, metrics, settings);
+                bootstrapServers, settings);
+        metadataClient = new MetadataClient(bootstrapServers, brokerGroup, codec, cache, pool, metrics, settings);
         router = new LeaderRouter(cache);
     }
 
