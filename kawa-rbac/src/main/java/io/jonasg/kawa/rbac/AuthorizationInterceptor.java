@@ -2,6 +2,7 @@ package io.jonasg.kawa.rbac;
 
 import io.jonasg.kawa.core.GatewayContext;
 import io.jonasg.kawa.core.Interceptor;
+import io.jonasg.kawa.core.cluster.MetadataCache;
 import io.jonasg.kawa.virtualtopic.VirtualTopicManager;
 import io.jonasg.kawa.core.Request;
 import io.jonasg.kawa.core.Response;
@@ -32,7 +33,13 @@ public final class AuthorizationInterceptor implements Interceptor {
 
     private final AuthorizationCheckRegistry registry;
 
+    /// An interceptor that knows no topic ids, so no virtual topic can be looked up by its id.
     public AuthorizationInterceptor(RbacAuthorizer authorizer, VirtualTopicManager virtualTopics) {
+        this(authorizer, virtualTopics, new MetadataCache());
+    }
+
+    /// @param cluster resolves the topic ids Metadata names topics by
+    public AuthorizationInterceptor(RbacAuthorizer authorizer, VirtualTopicManager virtualTopics, MetadataCache cluster) {
         this.registry = new AuthorizationCheckRegistry(List.of(
                 new WholeRequestAuthorizationCheck(ApiKeys.CREATE_TOPICS.id,
                         ResourceType.CLUSTER, AclOperation.CREATE, _ -> CLUSTER_RESOURCE, authorizer),
@@ -96,7 +103,7 @@ public final class AuthorizationInterceptor implements Interceptor {
                                 .setResourceType(ConfigResource.Type.TOPIC.id())
                                 .setResourceName(name)
                                 .setErrorCode(errorCode)),
-                new MetadataAuthorizationCheck(authorizer, virtualTopics),
+                new MetadataAuthorizationCheck(authorizer, virtualTopics, cluster),
                 new DescribeTopicPartitionsAuthorizationCheck(authorizer),
                 new ListGroupsAuthorizationCheck(authorizer),
                 new DescribeClusterAuthorizationCheck(),

@@ -146,7 +146,7 @@ public final class KafkaApiRegistry {
         return new KafkaApiRegistry(List.of(
                 new KafkaApiSpec(API_VERSIONS, "ApiVersions", VersionRange.of(0, 3),
                         of(ApiVersionsRequestData::new), of(ApiVersionsResponseData::new)),
-                new KafkaApiSpec(METADATA, "Metadata", VersionRange.of(0, 11),
+                new KafkaApiSpec(METADATA, "Metadata", VersionRange.of(0, 12),
                         of(MetadataRequestData::new), of(MetadataResponseData::new)),
                 new KafkaApiSpec(PRODUCE, "Produce", VersionRange.of(0, 12),
                         of(ProduceRequestData::new), of(ProduceResponseData::new)),
