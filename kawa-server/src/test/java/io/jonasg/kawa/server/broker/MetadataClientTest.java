@@ -296,12 +296,12 @@ class MetadataClientTest {
                 .hasCauseInstanceOf(IllegalStateException.class);
     }
 
-    private static List<InetSocketAddress> bootstrapAt(int port) {
+    private static List<Endpoint> bootstrapAt(int port) {
         return List.of(unresolved(port));
     }
 
-    private static InetSocketAddress unresolved(int port) {
-        return InetSocketAddress.createUnresolved("127.0.0.1", port);
+    private static Endpoint unresolved(int port) {
+        return new Endpoint("127.0.0.1", port);
     }
 
     private static boolean refreshSucceeds(MetadataClient client) {

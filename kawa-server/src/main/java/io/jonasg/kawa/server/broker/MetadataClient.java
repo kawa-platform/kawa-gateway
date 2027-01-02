@@ -33,7 +33,6 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -76,7 +75,7 @@ public final class MetadataClient implements MetadataRefresher {
     private static final long MAX_BACKOFF_MILLIS = 30_000;
     private static final int CONNECT_TIMEOUT_MILLIS = 5_000;
 
-    private final List<Endpoint> bootstrap;
+    private final List<Endpoint> bootstrapServers;
     private final EventLoopGroup group;
     private final KafkaBodyCodec codec;
     private final MetadataCache cache;
@@ -98,15 +97,15 @@ public final class MetadataClient implements MetadataRefresher {
     private volatile boolean running;
     private volatile Map<Short, VersionRange> brokerRanges = Map.of();
 
-    public MetadataClient(List<InetSocketAddress> bootstrap, EventLoopGroup group, KafkaBodyCodec codec,
+    public MetadataClient(List<Endpoint> bootstrapServers, EventLoopGroup group, KafkaBodyCodec codec,
                           MetadataCache cache, BrokerClientPool pool, GatewayMetrics metrics) {
-        this(bootstrap, group, codec, cache, pool, metrics, BrokerConnectionSettings.PLAINTEXT);
+        this(bootstrapServers, group, codec, cache, pool, metrics, BrokerConnectionSettings.PLAINTEXT);
     }
 
-    public MetadataClient(List<InetSocketAddress> bootstrap, EventLoopGroup group, KafkaBodyCodec codec,
+    public MetadataClient(List<Endpoint> bootstrapServers, EventLoopGroup group, KafkaBodyCodec codec,
                           MetadataCache cache, BrokerClientPool pool, GatewayMetrics metrics,
                           BrokerConnectionSettings settings) {
-        this.bootstrap = bootstrap.stream().map(Endpoint::of).toList();
+        this.bootstrapServers = List.copyOf(bootstrapServers);
         this.group = group;
         this.codec = codec;
         this.cache = cache;
@@ -119,7 +118,7 @@ public final class MetadataClient implements MetadataRefresher {
         running = true;
         onConnected(connectWithRetry());
         if (!initialMetadataLatch.await(INITIAL_METADATA_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            throw new IllegalStateException("Timed out waiting for initial metadata from " + bootstrap);
+            throw new IllegalStateException("Timed out waiting for initial metadata from " + bootstrapServers);
         }
     }
 
@@ -266,7 +265,7 @@ public final class MetadataClient implements MetadataRefresher {
         if (answered != null) {
             candidates.add(answered);
         }
-        candidates.addAll(bootstrap);
+        candidates.addAll(bootstrapServers);
         cache.brokers().forEach(broker -> candidates.add(new Endpoint(broker.host(), broker.port())));
         return List.copyOf(candidates);
     }

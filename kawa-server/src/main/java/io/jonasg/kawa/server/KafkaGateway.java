@@ -29,6 +29,7 @@ import io.jonasg.kawa.broker.KafkaBrokerAdmin;
 import io.jonasg.kawa.rbac.AuthorizationInterceptor;
 import io.jonasg.kawa.server.broker.BrokerConnectionSettings;
 import io.jonasg.kawa.server.broker.ClusterConnections;
+import io.jonasg.kawa.server.broker.Endpoint;
 import io.jonasg.kawa.server.endpoint.BrokerEndpointInterceptor;
 import io.jonasg.kawa.server.netty.KafkaListener;
 import io.jonasg.kawa.server.netty.ListenerTls;
@@ -54,7 +55,6 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
@@ -143,8 +143,8 @@ public final class KafkaGateway implements Gateway {
             throw new IllegalStateException("No cluster configured");
         }
         // The Kafka clients (config-topic consumer and writer, admin) take the whole list and fail over themselves.
-        String bootstrapServers = String.join(",", clusterCfg.bootstrapServers());
-        List<InetSocketAddress> bootstrap = clusterCfg.bootstrapServers().stream().map(KafkaGateway::parseBootstrap).toList();
+        String clientBootstrapServers = String.join(",", clusterCfg.bootstrapServers());
+        List<Endpoint> bootstrapServers = clusterCfg.bootstrapServers().stream().map(Endpoint::parse).toList();
 
         // How to reach the brokers (TLS and SASL), for the gateway's Netty connections and for its
         // own Kafka clients. Loads the TLS stores now, so a bad one fails before anything connects.
@@ -173,7 +173,7 @@ public final class KafkaGateway implements Gateway {
         apiVersionsBuilder = new ApiVersionsResponseBuilder(SupportedVersions.from(kawaApiRegistry));
 
         // Dynamic config holders, filled from the config topic below
-        dynamicState = new DynamicGatewayState(bootstrapServers, config.configTopic(), brokerSecurity, schemaRegistries);
+        dynamicState = new DynamicGatewayState(clientBootstrapServers, config.configTopic(), brokerSecurity, schemaRegistries);
 
         // Bind the client listener; resolve the advertised endpoint. The listener closes every
         // connection until the dispatcher is installed below.
@@ -210,16 +210,16 @@ public final class KafkaGateway implements Gateway {
         }
 
         // Interceptor pipeline, built before the config load so every applied snapshot switches its modules
-        topicDescriber = new KafkaBrokerAdmin(bootstrapServers, brokerSecurity);
+        topicDescriber = new KafkaBrokerAdmin(clientBootstrapServers, brokerSecurity);
         RequestPipeline requestPipeline = buildPipeline(dynamicState, advertisedByListener, defaultAdvertised, topicDescriber);
 
         // Dynamic config from the config topic (blocks until caught up)
         var flowsTopicProvisioner = new FlowsTopicProvisioner(topicDescriber, config.flowsTopic());
         flowGraph = new FlowGraphStore(Clock.systemUTC(),
                 () -> dynamicState.configManager().getActiveConfigOrEmpty().dataFlows().retentionDuration());
-        var topicReader = new FlowsTopicReader(bootstrapServers, config.flowsTopic(), brokerSecurity, flowGraph);
+        var topicReader = new FlowsTopicReader(clientBootstrapServers, config.flowsTopic(), brokerSecurity, flowGraph);
         flowsTopicReader = topicReader;
-        var topicFlusher = new FlowsTopicFlusher(bootstrapServers, config.flowsTopic(), brokerSecurity, flowCapture,
+        var topicFlusher = new FlowsTopicFlusher(clientBootstrapServers, config.flowsTopic(), brokerSecurity, flowCapture,
                 new FlowFlusher(flowGraph, metrics.registry()));
         flowsTopicFlusher = topicFlusher;
         dynamicState.start(requestPipeline.pipeline(), applied -> {
@@ -233,7 +233,7 @@ public final class KafkaGateway implements Gateway {
         //    config topic. The dynamic snapshot's `clusters` map is carried in the message but
         //    not used for routing in this milestone.
         connections = new ClusterConnections(codec, requestPipeline.pipeline(), metrics, cache,
-                bootstrap, brokerConnections);
+                bootstrapServers, brokerConnections);
         connections.start();
 
         // Dispatcher - installed only after the initial metadata fetch, so the listener
@@ -248,7 +248,7 @@ public final class KafkaGateway implements Gateway {
         //  Admin surface, which serves the same health routes on the port the health server holds
         if (config.admin().enabled()) {
             healthServer.stop();
-            admin = new AdminSurface(config.admin(), dynamicState, cache, connections.metadataClient(), bootstrapServers,
+            admin = new AdminSurface(config.admin(), dynamicState, cache, connections.metadataClient(), clientBootstrapServers,
                     brokerSecurity, authenticationProviders, healthProbe,
                     new GatewayCluster(Objects.requireNonNull(config.defaultClusterName()), cache), schemaRegistries,
                     flowGraph);
@@ -415,17 +415,5 @@ public final class KafkaGateway implements Gateway {
         var advertised = configured == null ? new AdvertisedListener(null, null, null) : configured;
         Integer port = advertised.port() == null || advertised.port() == 0 ? boundPort : advertised.port();
         return AdvertisedListener.of(advertised.nodeId(), advertised.host(), port);
-    }
-
-    private static InetSocketAddress parseBootstrap(String server) {
-        int scheme = server.indexOf("://");
-        String hostPort = scheme >= 0 ? server.substring(scheme + 3) : server;
-        int colon = hostPort.lastIndexOf(':');
-        if (colon < 0) {
-            throw new IllegalArgumentException("Invalid bootstrap server: " + server);
-        }
-        String host = hostPort.substring(0, colon);
-        int port = Integer.parseInt(hostPort.substring(colon + 1));
-        return new InetSocketAddress(host, port);
     }
 }
