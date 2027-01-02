@@ -23,14 +23,10 @@ import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.apache.kafka.common.message.ProduceRequestData;
 import org.apache.kafka.common.message.ProduceResponseData;
-import org.apache.kafka.common.protocol.ApiKeys;
-import org.apache.kafka.common.protocol.ByteBufferAccessor;
 import org.apache.kafka.common.record.internal.MemoryRecords;
 import org.apache.kafka.common.record.internal.SimpleRecord;
 import org.apache.kafka.common.requests.ProduceRequest;
 import org.apache.kafka.common.requests.ProduceResponse;
-import org.apache.kafka.common.requests.RequestHeader;
-import org.apache.kafka.common.requests.ResponseHeader;
 import org.apache.kafka.common.resource.PatternType;
 import org.apache.kafka.common.resource.ResourceType;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -40,14 +36,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.Socket;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -422,7 +412,7 @@ class RbacAuthorizationIT extends GatewayTestSupport {
 
     private static final short PRODUCE_VERSION = 8;
 
-    /// Sends a single Produce request over a raw socket with no SASL handshake at all — the
+    /// Sends a single Produce request over a raw connection with no SASL handshake at all — the
     /// scenario `ProduceAuthorizationCheck`'s `principal == null` branch exists to deny. Opens
     /// one connection, writes one request, reads one response, closes.
     private static ProduceResponseData produceWithoutAuthenticating(
@@ -431,25 +421,7 @@ class RbacAuthorizationIT extends GatewayTestSupport {
             String key,
             String value
     ) throws IOException {
-        String[] parts = gatewayBootstrap.split(":");
-        int port = Integer.parseInt(parts[1]);
-        Socket chosen = null;
-        for (InetAddress address : InetAddress.getAllByName(parts[0])) {
-            try {
-                chosen = new Socket();
-                chosen.connect(new InetSocketAddress(address, port), 5000);
-                break;
-            } catch (IOException ignored) {
-            }
-        }
-        if (chosen == null) {
-            throw new IOException("could not connect to " + gatewayBootstrap);
-        }
-        try (Socket socket = chosen) {
-            socket.setSoTimeout(10_000);
-            DataOutputStream out = new DataOutputStream(socket.getOutputStream());
-            DataInputStream in = new DataInputStream(socket.getInputStream());
-
+        try (var connection = RawKafkaConnection.unauthenticated(gatewayBootstrap)) {
             var data = new ProduceRequestData().setAcks((short) 1).setTimeoutMs(30_000);
             var records = MemoryRecords.withRecords(Compression.NONE,
                     new SimpleRecord(key.getBytes(StandardCharsets.UTF_8), value.getBytes(StandardCharsets.UTF_8)));
@@ -458,21 +430,9 @@ class RbacAuthorizationIT extends GatewayTestSupport {
                             .setIndex(partition)
                             .setRecords(records))));
 
-            RequestHeader header = new RequestHeader(ApiKeys.PRODUCE, PRODUCE_VERSION, "kawa-raw-it", 1);
             ProduceRequest request = new ProduceRequest.Builder(PRODUCE_VERSION, PRODUCE_VERSION, data)
                     .build(PRODUCE_VERSION);
-            ByteBuffer payload = request.serializeWithHeader(header);
-            out.writeInt(payload.remaining());
-            out.write(payload.array(), payload.position(), payload.remaining());
-            out.flush();
-
-            int size = in.readInt();
-            byte[] bytes = new byte[size];
-            in.readFully(bytes);
-            ByteBuffer buffer = ByteBuffer.wrap(bytes);
-            short responseHeaderVersion = ApiKeys.PRODUCE.responseHeaderVersion(PRODUCE_VERSION);
-            ResponseHeader.parse(buffer, responseHeaderVersion);
-            return ProduceResponse.parse(new ByteBufferAccessor(buffer), PRODUCE_VERSION).data();
+            return ((ProduceResponse) connection.send(request)).data();
         }
     }
 

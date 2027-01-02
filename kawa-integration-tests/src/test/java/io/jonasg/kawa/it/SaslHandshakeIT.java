@@ -3,22 +3,16 @@ package io.jonasg.kawa.it;
 import io.jonasg.kawa.config.AuthConfig;
 import org.apache.kafka.common.message.MetadataRequestData;
 import org.apache.kafka.common.message.SaslHandshakeRequestData;
-import org.apache.kafka.common.protocol.ApiKeys;
-import org.apache.kafka.common.protocol.ByteBufferAccessor;
 import org.apache.kafka.common.protocol.Errors;
 import org.apache.kafka.common.requests.MetadataRequest;
-import org.apache.kafka.common.requests.RequestHeader;
-import org.apache.kafka.common.requests.ResponseHeader;
 import org.apache.kafka.common.requests.SaslHandshakeRequest;
 import org.apache.kafka.common.requests.SaslHandshakeResponse;
 import org.junit.jupiter.api.Test;
 
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.net.Socket;
-import java.nio.ByteBuffer;
+import java.io.EOFException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 /// Wire-level check that the gateway answers SaslHandshake itself, the way a real broker does,
 /// instead of forwarding it on or dropping it. A raw client sends a SaslHandshake exactly as a
@@ -70,50 +64,19 @@ class SaslHandshakeIT extends GatewayTestSupport {
 
     @Test
     void gatewayClosesTheConnectionOnARequestBeforeSaslAuthentication() throws Exception {
-        String[] parts = gatewayBootstrap.split(":");
-        try (Socket socket = new Socket(parts[0], Integer.parseInt(parts[1]))) {
-            socket.setSoTimeout(5000);
-            RequestHeader header = new RequestHeader(ApiKeys.METADATA, (short) 12, "kawa-raw-it", 1);
+        try (var connection = RawKafkaConnection.unauthenticated(gatewayBootstrap)) {
             var request = new MetadataRequest(new MetadataRequestData().setTopics(null), (short) 12);
-            ByteBuffer payload = request.serializeWithHeader(header);
 
-            DataOutputStream out = new DataOutputStream(socket.getOutputStream());
-            out.writeInt(payload.remaining());
-            out.write(payload.array(), payload.position(), payload.remaining());
-            out.flush();
-
-            assertThat(socket.getInputStream().read())
+            assertThatExceptionOfType(EOFException.class)
                     .describedAs("a broker's SASL listener closes a connection that skips authentication, without answering")
-                    .isEqualTo(-1);
+                    .isThrownBy(() -> connection.send(request));
         }
     }
 
     private SaslHandshakeResponse sendHandshake(String mechanism) throws Exception {
-        String[] parts = gatewayBootstrap.split(":");
-        try (Socket socket = new Socket(parts[0], Integer.parseInt(parts[1]))) {
-            socket.setSoTimeout(5000);
-            RequestHeader header = new RequestHeader(ApiKeys.SASL_HANDSHAKE, (short) 1, "kawa-raw-it", 1);
+        try (var connection = RawKafkaConnection.unauthenticated(gatewayBootstrap)) {
             var request = new SaslHandshakeRequest(new SaslHandshakeRequestData().setMechanism(mechanism), (short) 1);
-            ByteBuffer payload = request.serializeWithHeader(header);
-
-            DataOutputStream out = new DataOutputStream(socket.getOutputStream());
-            out.writeInt(payload.remaining());
-            out.write(payload.array(), payload.position(), payload.remaining());
-            out.flush();
-
-            DataInputStream in = new DataInputStream(socket.getInputStream());
-            int size = in.readInt();
-            byte[] responseBytes = new byte[size];
-            in.readFully(responseBytes);
-            ByteBuffer buffer = ByteBuffer.wrap(responseBytes);
-
-            short responseHeaderVersion = ApiKeys.SASL_HANDSHAKE.responseHeaderVersion((short) 1);
-            ResponseHeader responseHeader = ResponseHeader.parse(buffer, responseHeaderVersion);
-            assertThat(responseHeader.correlationId())
-                    .describedAs("must be the gateway's own answer, not something relayed unmodified from a broker")
-                    .isEqualTo(1);
-
-            return SaslHandshakeResponse.parse(new ByteBufferAccessor(buffer), (short) 1);
+            return (SaslHandshakeResponse) connection.send(request);
         }
     }
 }

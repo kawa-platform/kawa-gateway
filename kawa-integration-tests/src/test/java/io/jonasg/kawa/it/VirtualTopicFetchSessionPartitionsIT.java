@@ -34,6 +34,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// What a client receives from a fetch session it dropped one partition of a virtual topic from.
 class VirtualTopicFetchSessionPartitionsIT extends GatewayTestSupport {
 
+    private static final short FETCH_VERSION = 11;
+
     @Override
     protected Map<String, VirtualTopicConfig> filteredVirtualTopics() {
         return Map.of("accounts", new VirtualTopicConfig("accounts-v2",
@@ -52,19 +54,23 @@ class VirtualTopicFetchSessionPartitionsIT extends GatewayTestSupport {
 
     @Test
     void keepsFilteringThePartitionsLeftInTheSession() throws Exception {
-        try (var raw = new RawFetchSession(gatewayBootstrap)) {
+        try (var raw = RawKafkaConnection.authenticated(gatewayBootstrap)) {
             // given: a session over all partitions, still empty
             Map<TopicPartition, FetchRequest.PartitionData> all = new LinkedHashMap<>();
             for (int partition = 0; partition < 3; partition++) {
                 all.put(new TopicPartition("accounts", partition), from(0));
             }
-            FetchResponse created = raw.fetch(all, FetchMetadata.INITIAL, 100);
+            var created = (FetchResponse) raw.send(FetchRequest.Builder.forConsumer(FETCH_VERSION, 100, 1, all)
+                    .metadata(FetchMetadata.INITIAL)
+                    .build());
             assertThat(created.sessionId()).isNotZero();
             produceToPartitionOne("acme", "globex");
 
             // when: partition 0 is dropped from the session
-            FetchResponse incremental = raw.fetch(Map.of(), new FetchMetadata(created.sessionId(), 1), 5000,
-                    List.of(new TopicIdPartition(Uuid.ZERO_UUID, 0, "accounts")));
+            var incremental = (FetchResponse) raw.send(FetchRequest.Builder.forConsumer(FETCH_VERSION, 5000, 1, Map.of())
+                    .metadata(new FetchMetadata(created.sessionId(), 1))
+                    .removed(List.of(new TopicIdPartition(Uuid.ZERO_UUID, 0, "accounts")))
+                    .build());
 
             // then
             assertThat(incremental.data().responses()).singleElement().satisfies(topic -> {

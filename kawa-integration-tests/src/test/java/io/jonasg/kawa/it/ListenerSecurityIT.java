@@ -26,11 +26,7 @@ import org.apache.kafka.common.acl.AclOperation;
 import org.apache.kafka.common.config.SaslConfigs;
 import org.apache.kafka.common.config.SslConfigs;
 import org.apache.kafka.common.message.SaslHandshakeRequestData;
-import org.apache.kafka.common.protocol.ApiKeys;
-import org.apache.kafka.common.protocol.ByteBufferAccessor;
 import org.apache.kafka.common.protocol.Errors;
-import org.apache.kafka.common.requests.RequestHeader;
-import org.apache.kafka.common.requests.ResponseHeader;
 import org.apache.kafka.common.requests.SaslHandshakeRequest;
 import org.apache.kafka.common.requests.SaslHandshakeResponse;
 import org.apache.kafka.common.resource.PatternType;
@@ -41,10 +37,6 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.net.Socket;
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -283,24 +275,9 @@ class ListenerSecurityIT extends GatewayTestSupport {
     }
 
     private static SaslHandshakeResponse sendHandshake(String bootstrap) throws Exception {
-        String[] parts = bootstrap.split(":");
-        try (Socket socket = new Socket(parts[0], Integer.parseInt(parts[1]))) {
-            socket.setSoTimeout(5000);
-            RequestHeader header = new RequestHeader(ApiKeys.SASL_HANDSHAKE, (short) 1, "kawa-raw-it", 1);
+        try (var connection = RawKafkaConnection.unauthenticated(bootstrap)) {
             var request = new SaslHandshakeRequest(new SaslHandshakeRequestData().setMechanism("PLAIN"), (short) 1);
-            ByteBuffer payload = request.serializeWithHeader(header);
-
-            DataOutputStream out = new DataOutputStream(socket.getOutputStream());
-            out.writeInt(payload.remaining());
-            out.write(payload.array(), payload.position(), payload.remaining());
-            out.flush();
-
-            DataInputStream in = new DataInputStream(socket.getInputStream());
-            byte[] responseBytes = new byte[in.readInt()];
-            in.readFully(responseBytes);
-            ByteBuffer buffer = ByteBuffer.wrap(responseBytes);
-            ResponseHeader.parse(buffer, ApiKeys.SASL_HANDSHAKE.responseHeaderVersion((short) 1));
-            return SaslHandshakeResponse.parse(new ByteBufferAccessor(buffer), (short) 1);
+            return (SaslHandshakeResponse) connection.send(request);
         }
     }
 }
