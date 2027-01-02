@@ -8,9 +8,11 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.GroupProtocol;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.SubscriptionPattern;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.InvalidRequestException;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.apache.kafka.common.protocol.Errors;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -29,6 +32,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import static io.jonasg.kawa.test.KawaAssertions.assertThat;
 import static org.apache.kafka.clients.CommonClientConfigs.GROUP_ID_CONFIG;
@@ -155,6 +159,25 @@ class ConsumerGroupProtocolIT extends GatewayTestSupport {
 
         @ParameterizedTest
         @EnumSource(GroupProtocol.class)
+        void receivesTheRecordsOfAVirtualTopicMatchedByAJavaPattern(GroupProtocol protocol) throws Exception {
+            // given
+            String value = UUID.randomUUID().toString();
+            send(FILTERED_PHYSICAL, 0, value, "acme");
+
+            try (var consumer = consumer(freshGroup(), protocol)) {
+                // when
+                consumer.subscribe(Pattern.compile("invoices-ac.*"));
+
+                // then
+                awaitValues(protocol, consumer, FILTERED, List.of(value));
+                assertThat(consumer.assignment())
+                        .withFailMessage(() -> protocol + ": The pattern did not assign '" + FILTERED + "' only: " + consumer.assignment())
+                        .containsExactly(new TopicPartition(FILTERED, 0));
+            }
+        }
+
+        @ParameterizedTest
+        @EnumSource(GroupProtocol.class)
         void sharesThePartitionsOfAVirtualTopicWithASecondMember(GroupProtocol protocol) {
             // given
             String group = freshGroup();
@@ -190,6 +213,25 @@ class ConsumerGroupProtocolIT extends GatewayTestSupport {
         @Test
         void failsASubscriptionToAVirtualTopicAndItsPhysicalTopicNamingBoth() {
             assertSubscriptionFailsNaming(ALIAS_A, ALIASED_PHYSICAL);
+        }
+
+        /// The patterns match a virtual topic, a physical topic behind one, a plain topic and nothing.
+        @ParameterizedTest
+        @ValueSource(strings = {"invoices-ac.*", "invoices-v.*", "aud.*", "no-such-topic-.*"})
+        void failsASubscriptionPatternSayingWhatToUseInstead(String regex) {
+            try (var consumer = consumer(freshGroup(), GroupProtocol.CONSUMER)) {
+                // when: a refusal that is retried would not surface within this time
+                consumer.subscribe(new SubscriptionPattern(regex));
+                Throwable thrown = catchThrowable(() -> pollFor(consumer, Duration.ofSeconds(10)));
+
+                // then
+                assertThat(thrown)
+                        .withFailMessage(() -> "poll did not fail with an explanation for SubscriptionPattern '" + regex + "': " + thrown)
+                        .isInstanceOf(InvalidRequestException.class)
+                        .hasMessageContaining("not supported")
+                        .hasMessageContaining("name")
+                        .hasMessageContaining("java.util.regex.Pattern");
+            }
         }
 
         // The restart tests use only this protocol, the one the gateway keeps member state for.
@@ -236,7 +278,7 @@ class ConsumerGroupProtocolIT extends GatewayTestSupport {
             try (var consumer = consumer(freshGroup(), GroupProtocol.CLASSIC)) {
                 // when
                 consumer.subscribe(List.of(ALIAS_A, ALIAS_B));
-                Throwable thrown = catchThrowable(() -> pollForThirtySeconds(consumer));
+                Throwable thrown = catchThrowable(() -> pollFor(consumer, Duration.ofSeconds(30)));
 
                 // then: JoinGroup carries no message, so the client only reports the text of the error code
                 assertThat(thrown)
@@ -313,7 +355,7 @@ class ConsumerGroupProtocolIT extends GatewayTestSupport {
         try (var consumer = consumer(freshGroup(), GroupProtocol.CONSUMER)) {
             // when
             consumer.subscribe(List.of(one, other));
-            Throwable thrown = catchThrowable(() -> pollForThirtySeconds(consumer));
+            Throwable thrown = catchThrowable(() -> pollFor(consumer, Duration.ofSeconds(30)));
 
             // then
             assertThat(thrown)
@@ -326,8 +368,8 @@ class ConsumerGroupProtocolIT extends GatewayTestSupport {
         }
     }
 
-    private static void pollForThirtySeconds(KafkaConsumer<String, String> consumer) {
-        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+    private static void pollFor(KafkaConsumer<String, String> consumer, Duration duration) {
+        long deadline = System.nanoTime() + duration.toNanos();
         while (System.nanoTime() < deadline) {
             consumer.poll(POLL);
         }
