@@ -9,11 +9,7 @@ import io.jonasg.kawa.config.RoleConfig;
 import org.apache.kafka.common.acl.AclOperation;
 import org.apache.kafka.common.message.SaslAuthenticateRequestData;
 import org.apache.kafka.common.message.SaslHandshakeRequestData;
-import org.apache.kafka.common.protocol.ApiKeys;
-import org.apache.kafka.common.protocol.ByteBufferAccessor;
 import org.apache.kafka.common.protocol.Errors;
-import org.apache.kafka.common.requests.RequestHeader;
-import org.apache.kafka.common.requests.ResponseHeader;
 import org.apache.kafka.common.requests.SaslAuthenticateRequest;
 import org.apache.kafka.common.requests.SaslAuthenticateResponse;
 import org.apache.kafka.common.requests.SaslHandshakeRequest;
@@ -28,10 +24,6 @@ import javax.security.auth.callback.Callback;
 import javax.security.auth.callback.NameCallback;
 import javax.security.auth.callback.PasswordCallback;
 import javax.security.auth.callback.UnsupportedCallbackException;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.net.Socket;
-import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,7 +31,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// Wire-level check that the gateway runs the real SCRAM challenge-response exchange over a
-/// raw socket: a client-side `ScramSaslClient` drives the exchange through `SaslAuthenticate`
+/// raw connection: a client-side `ScramSaslClient` drives the exchange through `SaslAuthenticate`
 /// frames and completes with a verified server signature.
 class ScramSaslAuthenticateIT extends GatewayTestSupport {
 
@@ -64,20 +56,20 @@ class ScramSaslAuthenticateIT extends GatewayTestSupport {
     @Test
     void scramExchangeOverRawSocket() throws Exception {
         // given
-        try (Socket socket = openSocket()) {
-            var handshake = sendHandshake(socket, "SCRAM-SHA-256", 1);
+        try (var connection = RawKafkaConnection.unauthenticated(gatewayBootstrap)) {
+            var handshake = sendHandshake(connection, "SCRAM-SHA-256");
             assertThat(handshake.data().errorCode()).isEqualTo(Errors.NONE.code());
 
             var client = scramClient("alice", "secret");
 
             // when — client-first, expect server-first challenge
-            var first = sendAuthenticate(socket, client.evaluateChallenge(new byte[0]), 2);
+            var first = sendAuthenticate(connection, client.evaluateChallenge(new byte[0]));
             assertThat(first.data().errorCode()).isEqualTo(Errors.NONE.code());
             assertThat(first.data().authBytes()).isNotEmpty();
             byte[] clientFinal = client.evaluateChallenge(first.data().authBytes());
 
             // when — client-final, expect server-final signature
-            var second = sendAuthenticate(socket, clientFinal, 3);
+            var second = sendAuthenticate(connection, clientFinal);
             assertThat(second.data().errorCode()).isEqualTo(Errors.NONE.code());
             assertThat(second.data().authBytes()).isNotEmpty();
 
@@ -90,18 +82,18 @@ class ScramSaslAuthenticateIT extends GatewayTestSupport {
     @Test
     void scramWrongPasswordOverRawSocket() throws Exception {
         // given
-        try (Socket socket = openSocket()) {
-            sendHandshake(socket, "SCRAM-SHA-256", 1);
+        try (var connection = RawKafkaConnection.unauthenticated(gatewayBootstrap)) {
+            sendHandshake(connection, "SCRAM-SHA-256");
 
             var client = scramClient("alice", "wrong");
 
             // when — client-first, expect server-first challenge
-            var first = sendAuthenticate(socket, client.evaluateChallenge(new byte[0]), 2);
+            var first = sendAuthenticate(connection, client.evaluateChallenge(new byte[0]));
             assertThat(first.data().errorCode()).isEqualTo(Errors.NONE.code());
             byte[] clientFinal = client.evaluateChallenge(first.data().authBytes());
 
             // when — client-final with wrong password
-            var second = sendAuthenticate(socket, clientFinal, 3);
+            var second = sendAuthenticate(connection, clientFinal);
 
             // then
             assertThat(second.data().errorCode()).isEqualTo(Errors.SASL_AUTHENTICATION_FAILED.code());
@@ -123,62 +115,21 @@ class ScramSaslAuthenticateIT extends GatewayTestSupport {
         });
     }
 
-    private Socket openSocket() throws Exception {
-        String[] parts = gatewayBootstrap.split(":");
-        var socket = new Socket(parts[0], Integer.parseInt(parts[1]));
-        socket.setSoTimeout(5000);
-        return socket;
-    }
-
     private SaslHandshakeResponse sendHandshake(
-            Socket socket,
-            String mechanism,
-            int correlationId
+            RawKafkaConnection connection,
+            String mechanism
     ) throws Exception {
-        RequestHeader header = new RequestHeader(ApiKeys.SASL_HANDSHAKE, (short) 1, "kawa-raw-it", correlationId);
         var request = new SaslHandshakeRequest(new SaslHandshakeRequestData().setMechanism(mechanism), (short) 1);
-        writeRequest(socket, request.serializeWithHeader(header));
-
-        ByteBuffer frame = readResponseFrame(socket);
-        short responseHeaderVersion = ApiKeys.SASL_HANDSHAKE.responseHeaderVersion((short) 1);
-        ResponseHeader responseHeader = ResponseHeader.parse(frame, responseHeaderVersion);
-        assertThat(responseHeader.correlationId()).isEqualTo(correlationId);
-        return SaslHandshakeResponse.parse(new ByteBufferAccessor(frame), (short) 1);
+        return (SaslHandshakeResponse) connection.send(request);
     }
 
     private SaslAuthenticateResponse sendAuthenticate(
-            Socket socket,
-            byte[] authBytes,
-            int correlationId
+            RawKafkaConnection connection,
+            byte[] authBytes
     ) throws Exception {
-        RequestHeader header = new RequestHeader(ApiKeys.SASL_AUTHENTICATE, (short) 2, "kawa-raw-it", correlationId);
         var request = new SaslAuthenticateRequest(
                 new SaslAuthenticateRequestData().setAuthBytes(authBytes),
                 (short) 2);
-        writeRequest(socket, request.serializeWithHeader(header));
-
-        ByteBuffer frame = readResponseFrame(socket);
-        short responseHeaderVersion = ApiKeys.SASL_AUTHENTICATE.responseHeaderVersion((short) 2);
-        ResponseHeader responseHeader = ResponseHeader.parse(frame, responseHeaderVersion);
-        assertThat(responseHeader.correlationId()).isEqualTo(correlationId);
-        return SaslAuthenticateResponse.parse(new ByteBufferAccessor(frame), (short) 2);
-    }
-
-    private static void writeRequest(
-            Socket socket,
-            ByteBuffer payload
-    ) throws Exception {
-        DataOutputStream out = new DataOutputStream(socket.getOutputStream());
-        out.writeInt(payload.remaining());
-        out.write(payload.array(), payload.position(), payload.remaining());
-        out.flush();
-    }
-
-    private static ByteBuffer readResponseFrame(Socket socket) throws Exception {
-        DataInputStream in = new DataInputStream(socket.getInputStream());
-        int size = in.readInt();
-        byte[] responseBytes = new byte[size];
-        in.readFully(responseBytes);
-        return ByteBuffer.wrap(responseBytes);
+        return (SaslAuthenticateResponse) connection.send(request);
     }
 }

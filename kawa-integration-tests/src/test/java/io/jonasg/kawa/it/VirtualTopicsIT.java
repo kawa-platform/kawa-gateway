@@ -67,6 +67,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /// virtual topic name to its physical topic before forwarding to the broker.
 class VirtualTopicsIT extends GatewayTestSupport {
 
+    private static final short FETCH_VERSION = 11;
+
     @Override
     protected Map<String, String> virtualTopics() {
         return Map.of("foo", "foo-v2", "session", "session-v3");
@@ -537,19 +539,20 @@ class VirtualTopicsIT extends GatewayTestSupport {
         String value = "wire-" + System.nanoTime();
         TopicPartition session = new TopicPartition("session", 0);
 
-        try (RawFetchSession raw = new RawFetchSession(gatewayBootstrap)) {
-            FetchResponse created = raw.fetch(
-                    Map.of(session,
-                            new FetchRequest.PartitionData(Uuid.ZERO_UUID, 0L, 0L, 1024 * 1024, Optional.empty())),
-                    FetchMetadata.INITIAL, 500);
+        try (RawKafkaConnection raw = RawKafkaConnection.authenticated(gatewayBootstrap)) {
+            var created = (FetchResponse) raw.send(FetchRequest.Builder.forConsumer(FETCH_VERSION, 500, 1, Map.of(session,
+                            new FetchRequest.PartitionData(Uuid.ZERO_UUID, 0L, 0L, 1024 * 1024, Optional.empty())))
+                    .metadata(FetchMetadata.INITIAL)
+                    .build());
             assertThat(created.sessionId())
                     .describedAs("full fetch must establish a fetch session")
                     .isNotZero();
 
             gatewayProducer.send(new ProducerRecord<>("session", "key", value)).get(5, TimeUnit.SECONDS);
 
-            FetchResponse incremental = raw.fetch(Map.of(),
-                    new FetchMetadata(created.sessionId(), 1), 1000);
+            var incremental = (FetchResponse) raw.send(FetchRequest.Builder.forConsumer(FETCH_VERSION, 1000, 1, Map.of())
+                    .metadata(new FetchMetadata(created.sessionId(), 1))
+                    .build());
 
             assertThat(incremental.data().responses())
                     .describedAs("idle incremental fetch must carry the produced record back")
