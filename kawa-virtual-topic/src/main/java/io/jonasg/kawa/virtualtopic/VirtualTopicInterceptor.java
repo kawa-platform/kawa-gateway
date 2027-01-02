@@ -56,7 +56,7 @@ public final class VirtualTopicInterceptor implements Interceptor {
         this(virtualTopics, fetchSessions, new MetadataCache(), () -> CompletableFuture.completedFuture(null));
     }
 
-    /// @param cluster   resolves the topic ids ConsumerGroupHeartbeat names topics by
+    /// @param cluster   resolves the topic ids Metadata and ConsumerGroupHeartbeat name topics by
     /// @param refresher fetches the metadata again when `cluster` does not know an assigned topic yet
     public VirtualTopicInterceptor(
             VirtualTopicManager virtualTopics,
@@ -74,7 +74,7 @@ public final class VirtualTopicInterceptor implements Interceptor {
             MetadataRefresher refresher
     ) {
         return new VirtualTopicTransformRegistry(List.of(
-                new MetadataVirtualTopicTransform(virtualTopics),
+                new MetadataVirtualTopicTransform(virtualTopics, cluster),
                 new ProduceVirtualTopicTransform(virtualTopics),
                 new FetchVirtualTopicTransform(virtualTopics, fetchSessions),
                 new ListOffsetsVirtualTopicTransform(virtualTopics),

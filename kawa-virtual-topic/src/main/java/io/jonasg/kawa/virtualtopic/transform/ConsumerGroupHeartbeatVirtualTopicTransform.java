@@ -207,14 +207,9 @@ public final class ConsumerGroupHeartbeatVirtualTopicTransform
         if (known != null) {
             return known;
         }
-        for (var virtual : virtualTopics.virtualTopics().entrySet()) {
-            var physicalId = cluster.topicId(virtual.getValue())
-                    .map(id -> new Uuid(id.getMostSignificantBits(), id.getLeastSignificantBits()));
-            if (physicalId.isPresent() && VirtualTopicManager.topicId(virtual.getKey(), physicalId.get()).equals(clientId)) {
-                return physicalId.get();
-            }
-        }
-        return clientId;
+        return virtualTopics.findById(clientId, cluster)
+                .map(VirtualTopicManager.VirtualTopicId::physicalId)
+                .orElse(clientId);
     }
 
     private static UUID toJava(Uuid id) {

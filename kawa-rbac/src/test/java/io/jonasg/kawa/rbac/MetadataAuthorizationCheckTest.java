@@ -10,6 +10,10 @@ import io.jonasg.kawa.core.GatewayContext;
 import io.jonasg.kawa.core.InterceptorPipeline;
 import io.jonasg.kawa.core.Request;
 import io.jonasg.kawa.core.Response;
+import io.jonasg.kawa.core.cluster.MetadataCache;
+import io.jonasg.kawa.core.cluster.MetadataSnapshot;
+import io.jonasg.kawa.core.cluster.TopicMetadata;
+import io.jonasg.kawa.virtualtopic.FetchSessionRegistry;
 import io.jonasg.kawa.virtualtopic.VirtualTopicInterceptor;
 import io.jonasg.kawa.virtualtopic.VirtualTopicManager;
 import org.apache.kafka.common.Uuid;
@@ -19,13 +23,17 @@ import org.apache.kafka.common.message.MetadataResponseData;
 import org.apache.kafka.common.protocol.ApiKeys;
 import org.apache.kafka.common.protocol.Errors;
 import org.apache.kafka.common.resource.ResourceType;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class MetadataAuthorizationCheckTest {
 
@@ -502,6 +510,266 @@ class MetadataAuthorizationCheckTest {
         assertThat(entry(response, "telemetry.raw").errorCode())
                 .withFailMessage(() -> "'telemetry.raw' was refused although Alice may WRITE it (implying DESCRIBE)")
                 .isZero();
+    }
+
+    @Test
+    void answersDeniedTopicIdAmongTheUnknownOnesInTheOrderAskedFor() {
+        // given
+        var allowedId = new Uuid(1L, 1L);
+        var firstUnknownId = new Uuid(1L, 2L);
+        var deniedId = new Uuid(1L, 3L);
+        var secondUnknownId = new Uuid(1L, 4L);
+        var gateway = gateway(authorizer(topicAcl("orders", AclOperation.DESCRIBE)), new VirtualTopicManager(Map.of()));
+        var ctx = context("alice");
+        var request = new MetadataRequestData();
+        for (Uuid topicId : List.of(allowedId, firstUnknownId, deniedId, secondUnknownId)) {
+            request.topics().add(new MetadataRequestData.MetadataRequestTopic().setName(null).setTopicId(topicId));
+        }
+        gateway.onRequest(ctx, metadataRequest(request));
+        var brokerAnswer = new MetadataResponseData();
+        for (Uuid topicId : List.of(secondUnknownId, firstUnknownId)) {
+            brokerAnswer.topics().add(new MetadataResponseData.MetadataResponseTopic()
+                    .setName(null).setTopicId(topicId).setErrorCode(Errors.UNKNOWN_TOPIC_ID.code()));
+        }
+        brokerAnswer.topics().add(new MetadataResponseData.MetadataResponseTopic().setName("orders").setTopicId(allowedId));
+        brokerAnswer.topics().add(new MetadataResponseData.MetadataResponseTopic().setName("banned").setTopicId(deniedId));
+        var response = metadataResponse(brokerAnswer);
+
+        // when
+        gateway.onResponse(ctx, response);
+
+        // then
+        var topics = ((MetadataResponseData) response.body()).topics().stream().toList();
+        var topicIds = topics.stream().map(MetadataResponseData.MetadataResponseTopic::topicId).toList();
+        assertThat(topicIds)
+                .withFailMessage(() -> "Alice did not get the unknown ids, the denied %s among them, in the order asked for and before %s, got %s"
+                        .formatted(deniedId, allowedId, topicIds))
+                .containsExactly(firstUnknownId, deniedId, secondUnknownId, allowedId);
+        var errorCodes = topics.stream().map(MetadataResponseData.MetadataResponseTopic::errorCode).toList();
+        var unknown = Errors.UNKNOWN_TOPIC_ID.code();
+        assertThat(errorCodes)
+                .withFailMessage(() -> "Alice did not get UNKNOWN_TOPIC_ID for every id but the allowed one, got %s".formatted(errorCodes))
+                .containsExactly(unknown, unknown, unknown, Errors.NONE.code());
+    }
+
+    private static final Uuid CRM_ORDERS_ID = new Uuid(2L, 1L);
+    private static final Uuid SALARIES_ID = new Uuid(2L, 2L);
+    private static final Uuid DOOMED_ID = new Uuid(2L, 3L);
+    private static final Uuid PAYMENTS_ID = new Uuid(2L, 4L);
+    private static final Uuid LATE_ID = new Uuid(2L, 5L);
+    private static final Uuid RANDOM_ID = new Uuid(2L, 6L);
+
+    /// The id clients know the virtual topic `name` by.
+    private static Uuid virtualId(String name, Uuid physicalId) {
+        return VirtualTopicManager.topicId(name, physicalId);
+    }
+
+    /// The gateway's metadata, knowing `topics` by these ids.
+    private static MetadataCache metadataKnowing(Map<String, Uuid> topics) {
+        var byName = new LinkedHashMap<String, TopicMetadata>();
+        topics.forEach((name, id) -> byName.put(name,
+                new TopicMetadata(name, List.of(), new UUID(id.getMostSignificantBits(), id.getLeastSignificantBits()))));
+        var cache = new MetadataCache();
+        cache.update(MetadataSnapshot.of(byName, Map.of(), null));
+        return cache;
+    }
+
+    /// RBAC and virtual topics as `KafkaGateway` runs them, with the gateway's metadata in `cache`.
+    private static InterceptorPipeline gateway(RbacAuthorizer authorizer, VirtualTopicManager virtualTopics, MetadataCache cache) {
+        return new InterceptorPipeline(List.of(
+                new AuthorizationInterceptor(authorizer, virtualTopics, cache),
+                new VirtualTopicInterceptor(virtualTopics, new FetchSessionRegistry(), cache,
+                        () -> CompletableFuture.completedFuture(null))));
+    }
+
+    private static MetadataRequestData lookupOf(Uuid... topicIds) {
+        var body = new MetadataRequestData();
+        for (Uuid topicId : topicIds) {
+            body.topics().add(new MetadataRequestData.MetadataRequestTopic().setName("").setTopicId(topicId));
+        }
+        return body;
+    }
+
+    /// Looks `topicIds` up through `gateway`, against a broker that has `brokerTopics`, and returns what the client gets.
+    private static MetadataResponseData lookUp(InterceptorPipeline gateway, Map<Uuid, String> brokerTopics, Uuid... topicIds) {
+        var ctx = context("alice");
+        var request = lookupOf(topicIds);
+        gateway.onRequest(ctx, metadataRequest(request));
+        var answer = new MetadataResponseData();
+        for (MetadataRequestData.MetadataRequestTopic asked : request.topics()) {
+            String name = brokerTopics.get(asked.topicId());
+            answer.topics().add(new MetadataResponseData.MetadataResponseTopic()
+                    .setName(name)
+                    .setTopicId(asked.topicId())
+                    .setErrorCode(name == null ? Errors.UNKNOWN_TOPIC_ID.code() : Errors.NONE.code()));
+        }
+        gateway.onResponse(ctx, metadataResponse(answer));
+        return answer;
+    }
+
+    private static Tuple unknown(Uuid topicId) {
+        return tuple(topicId, null, Errors.UNKNOWN_TOPIC_ID.code());
+    }
+
+    private static Tuple found(Uuid topicId, String name) {
+        return tuple(topicId, name, Errors.NONE.code());
+    }
+
+    private static List<Tuple> entries(MetadataResponseData response) {
+        return response.topics().stream()
+                .map(topic -> tuple(topic.topicId(), topic.name(), topic.errorCode()))
+                .toList();
+    }
+
+    @Test
+    void answersAVirtualTopicIdAndTheDeniedIdOfItsPhysicalTopicWithOneEntryEach() {
+        // given
+        var gateway = gateway(authorizer(topicAcl("orders-v2", AclOperation.DESCRIBE)), ordersVirtualTopics(),
+                metadataKnowing(Map.of("crm.orders", CRM_ORDERS_ID)));
+        var ordersV2Id = virtualId("orders-v2", CRM_ORDERS_ID);
+
+        // when
+        var response = lookUp(gateway, Map.of(CRM_ORDERS_ID, "crm.orders"), ordersV2Id, CRM_ORDERS_ID);
+
+        // then
+        assertThat(entries(response))
+                .withFailMessage(() -> "Alice did not get 'orders-v2' and an unknown entry for the denied physical id, got %s"
+                        .formatted(entries(response)))
+                .containsExactly(unknown(CRM_ORDERS_ID), found(ordersV2Id, "orders-v2"));
+    }
+
+    @Test
+    void answersVirtualAndPhysicalTopicIdAsUnknownToAVirtualTopicReaderWhileVirtualTopicsAreOff() {
+        // given
+        var gateway = new InterceptorPipeline(List.of(new AuthorizationInterceptor(
+                authorizer(topicAcl("orders-v2", AclOperation.DESCRIBE)), ordersVirtualTopics(),
+                metadataKnowing(Map.of("crm.orders", CRM_ORDERS_ID)))));
+        var ordersV2Id = virtualId("orders-v2", CRM_ORDERS_ID);
+
+        // when
+        var response = lookUp(gateway, Map.of(CRM_ORDERS_ID, "crm.orders"), ordersV2Id, CRM_ORDERS_ID);
+
+        // then
+        assertThat(entries(response))
+                .withFailMessage(() -> "Alice did not get both ids as unknown, got %s".formatted(entries(response)))
+                .containsExactly(unknown(ordersV2Id), unknown(CRM_ORDERS_ID));
+        assertThat(response.toString())
+                .withFailMessage(() -> "Alice was not kept from seeing the name 'crm.orders': %s".formatted(response))
+                .doesNotContain("crm.orders");
+    }
+
+    @Test
+    void answersTheVirtualTopicIdOfATopicTheBrokerNoLongerHasAsUnknown() {
+        // given
+        var gateway = gateway(authorizer(topicAcl("orders-v2", AclOperation.DESCRIBE)), ordersVirtualTopics(),
+                metadataKnowing(Map.of("crm.orders", CRM_ORDERS_ID)));
+        var ordersV2Id = virtualId("orders-v2", CRM_ORDERS_ID);
+
+        // when
+        var response = lookUp(gateway, Map.of(), ordersV2Id);
+
+        // then
+        assertThat(entries(response))
+                .withFailMessage(() -> "Alice did not get only an unknown entry for the id of 'orders-v2', got %s"
+                        .formatted(entries(response)))
+                .containsExactly(unknown(ordersV2Id));
+    }
+
+    @Test
+    void answersEachVirtualTopicIdOfATopicTheBrokerNoLongerHasAsUnknown() {
+        // given
+        var gateway = gateway(
+                authorizer(topicAcl("orders-eu", AclOperation.DESCRIBE), topicAcl("orders-us", AclOperation.DESCRIBE)),
+                twoVirtualTopicsOnOrders(),
+                metadataKnowing(Map.of("crm.orders", CRM_ORDERS_ID)));
+        var euId = virtualId("orders-eu", CRM_ORDERS_ID);
+        var usId = virtualId("orders-us", CRM_ORDERS_ID);
+
+        // when
+        var response = lookUp(gateway, Map.of(), euId, usId);
+
+        // then
+        assertThat(entries(response))
+                .withFailMessage(() -> "Alice did not get one unknown entry for each virtual topic id, got %s"
+                        .formatted(entries(response)))
+                .containsExactly(unknown(euId), unknown(usId));
+    }
+
+    @Test
+    void answersEveryUnknownTopicIdFirstInTheOrderAskedForWhateverMadeItUnknown() {
+        // given
+        var virtualTopics = new VirtualTopicManager(Map.of(
+                "orders-v2", new VirtualTopicConfig("crm.orders"),
+                "orders-secret", new VirtualTopicConfig("crm.orders"),
+                "doomed", new VirtualTopicConfig("crm.doomed"),
+                "payments", new VirtualTopicConfig("payments-v2")));
+        var gateway = gateway(
+                authorizer(
+                        topicAcl("orders-v2", AclOperation.DESCRIBE),
+                        topicAcl("doomed", AclOperation.DESCRIBE),
+                        topicAcl("payments", AclOperation.DESCRIBE)),
+                virtualTopics,
+                metadataKnowing(Map.of("crm.orders", CRM_ORDERS_ID, "crm.doomed", DOOMED_ID)));
+        var ordersV2Id = virtualId("orders-v2", CRM_ORDERS_ID);
+        var deniedVirtualId = virtualId("orders-secret", CRM_ORDERS_ID);
+        var deletedVirtualId = virtualId("doomed", DOOMED_ID);
+
+        // when: the physical topic 'payments' is shadowed by the virtual topic of that name
+        var response = lookUp(gateway,
+                Map.of(CRM_ORDERS_ID, "crm.orders", PAYMENTS_ID, "payments", SALARIES_ID, "salaries"),
+                ordersV2Id, PAYMENTS_ID, RANDOM_ID, deletedVirtualId, deniedVirtualId, SALARIES_ID);
+
+        // then
+        assertThat(entries(response))
+                .withFailMessage(() -> "Alice did not get the unknown ids first, in the order asked for, got %s"
+                        .formatted(entries(response)))
+                .containsExactly(
+                        unknown(PAYMENTS_ID),
+                        unknown(RANDOM_ID),
+                        unknown(deletedVirtualId),
+                        unknown(deniedVirtualId),
+                        unknown(SALARIES_ID),
+                        found(ordersV2Id, "orders-v2"));
+    }
+
+    @Test
+    void answersTheIdOfAPhysicalTopicNewToTheGatewayAsUnknownToAVirtualTopicReader() {
+        // given
+        var gateway = gateway(authorizer(topicAcl("late-eu", AclOperation.DESCRIBE)),
+                new VirtualTopicManager(Map.of("late-eu", new VirtualTopicConfig("late.raw"))),
+                new MetadataCache());
+
+        // when
+        var response = lookUp(gateway, Map.of(LATE_ID, "late.raw"), LATE_ID);
+
+        // then
+        assertThat(entries(response))
+                .withFailMessage(() -> "Alice may describe only 'late-eu' but did not get an unknown entry, got %s"
+                        .formatted(entries(response)))
+                .containsExactly(unknown(LATE_ID));
+    }
+
+    @Test
+    void answersNoNameAskedForNextToADeniedTopicId() {
+        // given
+        var gateway = gateway(authorizer(topicAcl("invoices", AclOperation.DESCRIBE)), ordersVirtualTopics(),
+                metadataKnowing(Map.of("crm.orders", CRM_ORDERS_ID)));
+        var ctx = context("alice");
+        var request = lookupOf(virtualId("orders-v2", CRM_ORDERS_ID));
+        request.topics().add(new MetadataRequestData.MetadataRequestTopic().setName("invoices"));
+
+        // when
+        gateway.onRequest(ctx, metadataRequest(request));
+
+        // then
+        assertThat(ctx.isShortCircuited())
+                .withFailMessage("Alice's lookup with a denied id was not sent to the broker")
+                .isFalse();
+        assertThat(request.topics())
+                .withFailMessage(() -> "The broker was not spared the denied id and the name next to it, it got %s"
+                        .formatted(request.topics()))
+                .isNotNull()
+                .isEmpty();
     }
 
     private record TestRequest(int apiKey, short apiVersion, Object body) implements Request {

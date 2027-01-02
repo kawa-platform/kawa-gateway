@@ -3,6 +3,7 @@ package io.jonasg.kawa.virtualtopic;
 import io.jonasg.kawa.config.PayloadFormatConfig;
 import io.jonasg.kawa.config.VirtualTopicConfig;
 import io.jonasg.kawa.config.VirtualTopicFilterConfig;
+import io.jonasg.kawa.core.cluster.MetadataCache;
 import io.jonasg.kawa.virtualtopic.filter.AvroSchemaResolver;
 import io.jonasg.kawa.virtualtopic.filter.SchemaRegistries;
 import io.jonasg.kawa.virtualtopic.filter.VirtualTopicRecordFilter;
@@ -138,6 +139,19 @@ public final class VirtualTopicManager {
         return new Uuid(id.getMostSignificantBits(), id.getLeastSignificantBits());
     }
 
+    /// The virtual topic clients know by the topic id `clientId`, see [#topicId]. Empty when it is no virtual
+    /// topic's id, or `cluster` does not know the id of the physical topic behind it.
+    public Optional<VirtualTopicId> findById(Uuid clientId, MetadataCache cluster) {
+        for (var virtual : virtualTopics().entrySet()) {
+            var physicalId = cluster.topicId(virtual.getValue())
+                    .map(id -> new Uuid(id.getMostSignificantBits(), id.getLeastSignificantBits()));
+            if (physicalId.isPresent() && topicId(virtual.getKey(), physicalId.get()).equals(clientId)) {
+                return Optional.of(new VirtualTopicId(clientId, virtual.getKey(), physicalId.get()));
+            }
+        }
+        return Optional.empty();
+    }
+
     /// Maps a client-visible name to the physical topic name the broker must see.
     public String toPhysical(String virtual) {
         VirtualTopic virtualTopic = state.byVirtual().get(virtual);
@@ -198,6 +212,14 @@ public final class VirtualTopicManager {
     /// A map lookup, unlike [#findByName], so it suits the hot path.
     public Optional<VirtualTopic> virtualTopic(String virtual) {
         return Optional.ofNullable(state.byVirtual().get(virtual));
+    }
+
+    /// A virtual topic as found by its topic id.
+    ///
+    /// @param id         the id clients know it by
+    /// @param name       the virtual topic's name
+    /// @param physicalId the broker's id of the physical topic behind it
+    public record VirtualTopicId(Uuid id, String name, Uuid physicalId) {
     }
 
     /// @param mapping      the compiled value steps, [ValueMapping#IDENTITY] when there are none

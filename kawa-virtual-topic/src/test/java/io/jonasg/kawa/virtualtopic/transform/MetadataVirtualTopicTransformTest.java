@@ -2,18 +2,25 @@ package io.jonasg.kawa.virtualtopic.transform;
 
 import io.jonasg.kawa.config.VirtualTopicConfig;
 import io.jonasg.kawa.core.GatewayContext;
+import io.jonasg.kawa.core.cluster.MetadataCache;
+import io.jonasg.kawa.core.cluster.MetadataSnapshot;
+import io.jonasg.kawa.core.cluster.TopicMetadata;
 import io.jonasg.kawa.virtualtopic.VirtualTopicManager;
+import io.jonasg.kawa.virtualtopic.VirtualTopicState;
 import org.apache.kafka.common.Uuid;
 import org.apache.kafka.common.message.MetadataRequestData;
 import org.apache.kafka.common.message.MetadataResponseData;
+import org.apache.kafka.common.protocol.Errors;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /// Metadata as the client sees it when authorization hides nothing: a topic is answered under the name
 /// the client used for it. Which names the principal may see is covered with RBAC in
@@ -190,5 +197,43 @@ class MetadataVirtualTopicTransformTest {
                 .withFailMessage(() -> "List-all did not list 'crm.orders' and both virtual topics, got %s"
                         .formatted(names(response)))
                 .containsExactlyInAnyOrder("crm.orders", "orders-eu", "orders-us");
+    }
+
+    @Test
+    void answersEachVirtualTopicIdWithTheErrorInternalFlagAndAuthorizedOperationsOfThePhysicalTopic() {
+        // given
+        var physicalId = new Uuid(3L, 1L);
+        var cache = new MetadataCache();
+        cache.update(MetadataSnapshot.of(
+                Map.of("crm.orders", new TopicMetadata("crm.orders", List.of(), new UUID(3L, 1L))), Map.of(), null));
+        var transform = new MetadataVirtualTopicTransform(virtualTopics(), cache);
+        var context = context();
+        VirtualTopicState.from(context).apiVersion((short) 12);
+        var request = new MetadataRequestData();
+        for (String name : List.of("orders-eu", "orders-us")) {
+            request.topics().add(new MetadataRequestData.MetadataRequestTopic()
+                    .setName("").setTopicId(VirtualTopicManager.topicId(name, physicalId)));
+        }
+        transform.onRequest(context, request);
+        var response = brokerAnswer();
+        response.topics().iterator().next()
+                .setTopicId(physicalId)
+                .setErrorCode(Errors.LEADER_NOT_AVAILABLE.code())
+                .setIsInternal(true)
+                .setTopicAuthorizedOperations(264);
+
+        // when
+        transform.onResponse(context, response);
+
+        // then
+        var entries = response.topics().stream()
+                .map(topic -> tuple(topic.name(), topic.errorCode(), topic.isInternal(), topic.topicAuthorizedOperations()))
+                .toList();
+        assertThat(entries)
+                .withFailMessage(() -> "Each virtual topic did not get the physical topic's error, internal flag and operations, got %s"
+                        .formatted(entries))
+                .containsExactlyInAnyOrder(
+                        tuple("orders-eu", Errors.LEADER_NOT_AVAILABLE.code(), true, 264),
+                        tuple("orders-us", Errors.LEADER_NOT_AVAILABLE.code(), true, 264));
     }
 }

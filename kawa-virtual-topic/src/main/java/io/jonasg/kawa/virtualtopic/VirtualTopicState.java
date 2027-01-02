@@ -3,17 +3,25 @@ package io.jonasg.kawa.virtualtopic;
 import io.jonasg.kawa.core.GatewayContext;
 
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.Uuid;
 import org.apache.kafka.common.message.MetadataResponseData;
+import org.apache.kafka.common.protocol.Errors;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.SequencedSet;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /// State a virtual-topic transform keeps between a request and its response, to transform the
 /// response. Lives on the request's [GatewayContext].
@@ -30,6 +38,10 @@ public final class VirtualTopicState {
     private List<String> rejectedCreateTopics = List.of();
     private List<String> rejectedDeleteTopics = List.of();
     private Set<String> requestedTopics;
+    private final SequencedSet<Uuid> askedTopicIds = new LinkedHashSet<>();
+    private final Map<Uuid, Optional<VirtualTopicManager.VirtualTopicId>> foundByTopicId = new HashMap<>();
+    private final Map<Uuid, VirtualTopicManager.VirtualTopicId> translatedTopicIds = new LinkedHashMap<>();
+    private final Set<Uuid> forwardedTopicIds = new HashSet<>();
 
     /// The state of the request `context` belongs to, created on first use.
     public static VirtualTopicState from(GatewayContext context) {
@@ -160,5 +172,74 @@ public final class VirtualTopicState {
     /// Whether the response may list `topic`: the request named it (as the client did), or named no topics.
     public boolean wasRequested(String topic) {
         return requestedTopics == null || requestedTopics.contains(topic);
+    }
+
+    /// Records a topic id a Metadata request asked for, as the client sent it.
+    public void askTopicId(Uuid topicId) {
+        askedTopicIds.add(topicId);
+    }
+
+    /// The distinct topic ids the request asked for, in request order. Empty for a lookup by name or of all topics.
+    public SequencedSet<Uuid> askedTopicIds() {
+        return Collections.unmodifiableSequencedSet(askedTopicIds);
+    }
+
+    /// The virtual topic with id `topicId`, looked up with `lookup` only the first time: authorization and the
+    /// transform must get the same answer, also when the metadata or the configuration changes in between.
+    public Optional<VirtualTopicManager.VirtualTopicId> virtualTopicWithId(
+            Uuid topicId,
+            Supplier<Optional<VirtualTopicManager.VirtualTopicId>> lookup
+    ) {
+        return foundByTopicId.computeIfAbsent(topicId, _ -> lookup.get());
+    }
+
+    /// Remembers that the broker is asked for `virtual` by the id of its physical topic.
+    public void translateTopicId(VirtualTopicManager.VirtualTopicId virtual) {
+        translatedTopicIds.put(virtual.id(), virtual);
+    }
+
+    /// The virtual topic ids the broker is asked for by another id.
+    public Collection<VirtualTopicManager.VirtualTopicId> translatedTopicIds() {
+        return translatedTopicIds.values();
+    }
+
+    /// Whether the broker is asked for `physicalId` on behalf of a virtual topic id.
+    public boolean isTranslatedTo(Uuid physicalId) {
+        return translatedTopicIds.values().stream().anyMatch(virtual -> virtual.physicalId().equals(physicalId));
+    }
+
+    /// Remembers that the broker is asked for `topicId` as the client sent it.
+    public void forwardTopicId(Uuid topicId) {
+        forwardedTopicIds.add(topicId);
+    }
+
+    /// Whether the client itself asked for `topicId`, and the broker is asked for it too.
+    public boolean forwardsTopicId(Uuid topicId) {
+        return forwardedTopicIds.contains(topicId);
+    }
+
+    /// Puts an entry for each of `unknownIds`, as a broker writes it for an id it does not know, ahead of the
+    /// other entries of `data`, in the order the request asked for them: their place gives nothing away.
+    public void answerAsUnknown(MetadataResponseData data, Set<Uuid> unknownIds) {
+        if (unknownIds.isEmpty()) {
+            return;
+        }
+        var reordered = new MetadataResponseData.MetadataResponseTopicCollection(unknownIds.size() + data.topics().size());
+        for (Uuid topicId : askedTopicIds) {
+            if (unknownIds.contains(topicId)) {
+                reordered.add(new MetadataResponseData.MetadataResponseTopic()
+                        .setName(null)
+                        .setTopicId(topicId)
+                        .setErrorCode(Errors.UNKNOWN_TOPIC_ID.code()));
+            }
+        }
+        // An entry belongs to one collection at a time: take it out before adding it to the new one.
+        Iterator<MetadataResponseData.MetadataResponseTopic> others = data.topics().iterator();
+        while (others.hasNext()) {
+            MetadataResponseData.MetadataResponseTopic topic = others.next();
+            others.remove();
+            reordered.add(topic);
+        }
+        data.setTopics(reordered);
     }
 }
